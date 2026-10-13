@@ -78,10 +78,10 @@ void get_input(const Input &input, const std::string &name, const int size,
     host_view[n] = host[n];
   Kokkos::deep_copy(dev, host_view);
 }
+template <int COLS>
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::aero_model::pcnst],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real *[COLS], Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
   dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
@@ -99,10 +99,9 @@ void get_input(const Input &input, const std::string &name, const int rows,
     Kokkos::deep_copy(dev, host_view);
   }
 }
-template <int COLS>
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real *[COLS]> &dev) {
+                const Kokkos::View<Real **> &dev) {
   host.resize(rows * cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
@@ -196,15 +195,18 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
           for (int i = 0; i < pcnst; ++i) {
             species_class[i] = species_class_dev[i];
           }
+          for (int i = 0; i < nlev; ++i)
+            dpdry_dev[i] /= 100;
           auto dqdt_view = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(
               &dqdt[0][0], nlev, pcnst);
           const bool convproc_do_aer = true;
           const bool convproc_do_gas = true;
           mam4::convproc::ma_convproc_dp_intr(
-              team, aero_species, scratch1Dviews, nlev, temperature_dev,
-              pmid_dev, dpdry_dev, dt, cldfrac_dev, icwmr_dev, rprd_dev,
-              evapc_dev, du_dev, eu_dev, ed_dev, dp_dev, ktop, kbot, qnew_dev,
-              species_class, mmtoo_prevap_resusp, dqdt_view, qsrflx, dotend);
+              team, aero_species, scratch1Dviews, convproc_do_aer,
+              convproc_do_gas, nlev, temperature_dev, pmid_dev, dpdry_dev, dt,
+              cldfrac_dev, icwmr_dev, rprd_dev, evapc_dev, du_dev, eu_dev,
+              ed_dev, dp_dev, ktop, kbot, qnew_dev, species_class,
+              mmtoo_prevap_resusp, dqdt_view, qsrflx, dotend);
 
           for (int i = 0; i < nlev; ++i) {
             for (int j = 0; j < pcnst; ++j) {
@@ -220,6 +222,7 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
             dotend_dev(j) = dotend[j];
           }
         });
+    Kokkos::fence();
     set_output(output, "dqdt", nlev, pcnst, dqdt_host, dqdt_dev);
     set_output(output, "qsrflx", pcnst, nsrflx, qsrflx_host, qsrflx_dev);
     {

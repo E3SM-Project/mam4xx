@@ -153,9 +153,9 @@ void compute_updraft_mixing_ratio(Ensemble *ensemble) {
           mam4::convproc::compute_updraft_mixing_ratio(
               team, aero_species, doconvproc_extd, nlev, ktop, kbot, iconvtype,
               dt, dp_i_dev, dpdry_i_dev, cldfrac_dev, rhoair_i_dev, zmagl_dev,
-              mu_i_dev, eudp_dev, gath_dev, temperature_dev, aqfrac,
-              icwmr_dev, rprd_dev, fa_u_dev, dconudt_wetdep_dev,
-              dconudt_activa_dev, conu_dev, wcldbase, kcldbase);
+              mu_i_dev, eudp_dev, gath_dev, temperature_dev, aqfrac, icwmr_dev,
+              rprd_dev, fa_u_dev, dconudt_wetdep_dev, dconudt_activa_dev,
+              conu_dev, wcldbase, kcldbase);
           scalars_dev(0) = wcldbase;
           scalars_dev(1) = kcldbase;
         });

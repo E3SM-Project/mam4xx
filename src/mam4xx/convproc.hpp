@@ -2429,9 +2429,9 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
     // Compute updraft mixing ratios from cloudbase to cloudtop
     compute_updraft_mixing_ratio(
         team, aero_species, doconvproc_extd, nlev, ktop, kbot, iconvtype, dt,
-        dp, dpdry, cldfrac, rhoair, zmagl, mu, eudp, gath, temperature,
-        aqfrac, icwmr, rprd, fa_u, dconudt_wetdep, dconudt_activa, conu,
-        xx_wcldbase, xx_kcldbase);
+        dp, dpdry, cldfrac, rhoair, zmagl, mu, eudp, gath, temperature, aqfrac,
+        icwmr, rprd, fa_u, dconudt_wetdep, dconudt_activa, conu, xx_wcldbase,
+        xx_kcldbase);
 
     // Compute downdraft mixing ratios from cloudtop to cloudbase
     compute_downdraft_mixing_ratio(team, doconvproc_extd, ktop, kbot, md, eddp,
@@ -2524,23 +2524,21 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
 
 // =========================================================================================
 template <typename SubView, typename ConstSubView>
-KOKKOS_INLINE_FUNCTION void
-ma_convproc_dp_intr(const ThreadTeam &team, const AeroSpeciesView &aero_species,
-                    const Kokkos::View<Real *>
-                        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-                    const bool convproc_do_aer, const bool convproc_do_gas, 
-                    const int nlev, const ConstColumnView &temperature,
-                    const ConstColumnView &pmid, const ConstColumnView &dpdry,
-                    const Real dt, const ConstColumnView &cldfrac,
-                    const ConstColumnView &icwmr, const ConstColumnView &rprddp,
-                    const ConstColumnView &evapcdp, const ConstColumnView &du,
-                    const ConstColumnView &eu, const ConstColumnView &ed,
-                    const ConstColumnView &dp, const int ktop, const int kbot,
-                    ConstSubView qnew,
-                    const int species_class[/* aero_model::pcnst */],
-                    const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
-                    SubView dqdt, Real qsrflx[/* aero_model::pcnst */][nsrflx],
-                    bool dotend[aero_model::pcnst]) {
+KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
+    const ThreadTeam &team, const AeroSpeciesView &aero_species,
+    const Kokkos::View<Real *>
+        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
+    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const ConstColumnView &temperature, const ConstColumnView &pmid,
+    const ConstColumnView &dpdry, const Real dt, const ConstColumnView &cldfrac,
+    const ConstColumnView &icwmr, const ConstColumnView &rprddp,
+    const ConstColumnView &evapcdp, const ConstColumnView &du,
+    const ConstColumnView &eu, const ConstColumnView &ed,
+    const ConstColumnView &dp, const int ktop, const int kbot,
+    ConstSubView qnew, const int species_class[/* aero_model::pcnst */],
+    const int mmtoo_prevap_resusp[/* aero_model::pcnst */], SubView dqdt,
+    Real qsrflx[/* aero_model::pcnst */][nsrflx],
+    bool dotend[aero_model::pcnst]) {
 
   // clang-format off
   // -----------------------------------------------------------------------
@@ -2801,28 +2799,14 @@ int get_scratch1d_work_len(const int nlev) {
 
   int work_len = 0;
 
-  const auto &temperature = atmosphere.temperature;
-  const auto &pmid = atmosphere.pressure;
-  // dpdry =  Delta dry-pressure [mb]
-  const auto &dpdry = diagnostics.hydrostatic_dry_dp;
-  // dp_frac = Deep conv cloud frac [fraction]
-  const auto &dp_frac = diagnostics.deep_convective_cloud_fraction;
-  // Deep cloud convective condensate [kg/kg]
-  const auto &icwmrdp = diagnostics.deep_convective_cloud_condensate;
-  // Deep convective precipitation production (grid avg) [kg/kg/s]
-  const auto &rprddp = diagnostics.deep_convective_precipitation_production;
-  // Deep convective precipitation evaporation (grid avg) [kg/kg/s]
-  const auto &evapcdp = diagnostics.deep_convective_precipitation_evaporation;
-  // Shallow+Deep convective detrainment [kg/kg/s]
-  const auto dlftot = diagnostics.total_convective_detrainment;
+  // Index 0: q - tracer mixing ratios
+  work_len += nlev * pcnst;
 
-  // Next three are "d(massflux)/dp" and are all positive [1/s]
-  const auto &eu = diagnostics.mass_entrain_rate_into_updraft;
-  const auto &ed = diagnostics.mass_entrain_rate_into_downdraft;
-  const auto &du = diagnostics.mass_detrain_rate_from_updraft;
+  // Indices 1-2: mu, md - updraft/downdraft mass fluxes
+  work_len += 2 * (nlev + 1);
 
-  // Delta pressure between interfaces [mb]
-  const auto &dp = diagnostics.delta_pressure;
+  // Indices 3-6: eudp, dudp, eddp, dddp - entrainment/detrainment × dp
+  work_len += 4 * nlev;
 
   // Index 7: rhoair - air density
   work_len += nlev;
