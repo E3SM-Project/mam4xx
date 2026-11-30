@@ -186,6 +186,11 @@ void ma_convproc_intr(Ensemble *ensemble) {
 
     // Execute the function
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
+    // diagnostic outputs (not checked against the Fortran reference)
+    mam4::DeviceType::view_2d<Real> conv_transport_tend(
+        "conv_transport_tend", mam4::aero_model::pcnst, nlev);
+    mam4::DeviceType::view_2d<Real> conv_incloud_wetdep_tend(
+        "conv_incloud_wetdep_tend", mam4::aero_model::pcnst, nlev);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
           bool ptend_lq[pcnst];
@@ -203,14 +208,13 @@ void ma_convproc_intr(Ensemble *ensemble) {
           // Call the function
           mam4::convproc::ma_convproc_intr(
               team, aero_species, scratch1Dviews, convproc_do_aer,
-              convproc_do_gas, /*disable_convective_transport=*/false,
-              /*disable_convective_incloud_wetdep=*/false, nlev,
+              convproc_do_gas, mam4::ConvectiveFlags(), nlev,
               temperature_dev.data(), pmid_dev.data(), dpdry_dev.data(), dt,
               dp_frac_dev.data(), icwmrdp_dev.data(), rprddp_dev.data(),
               evapcdp_dev.data(), dlf_dev.data(), du_dev.data(), eu_dev.data(),
               ed_dev.data(), dp_dev.data(), ktop, kbot, species_class,
               mmtoo_prevap_resusp, state_q_dev, ptend_q_dev, ptend_lq,
-              aerdepwetis);
+              aerdepwetis, conv_transport_tend, conv_incloud_wetdep_tend);
 
           // Copy results back
           for (int i = 0; i < pcnst; ++i) {

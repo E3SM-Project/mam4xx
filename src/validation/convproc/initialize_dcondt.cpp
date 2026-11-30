@@ -91,7 +91,7 @@ void initialize_dcondt(Ensemble *ensemble) {
         md_i_dev, dudp_dev, dddp_dev, eudp_dev, eddp_dev;
     Kokkos::View<Real * [mam4::ConvProc::pcnst_extd], Kokkos::MemoryUnmanaged>
         gath_dev, chat_dev, conu_dev, cond_dev, dconudt_activa_dev,
-        dconudt_wetdep_dev, dcondt_dev, dcondt_dev_2;
+        dconudt_wetdep_dev, dcondt_dev, dcondt_dev_2, dcondt_transport_dev;
 
     get_input(input, "doconvproc_extd", mam4::ConvProc::pcnst_extd,
               doconvproc_extd_host, doconvproc_extd_dev);
@@ -130,6 +130,12 @@ void initialize_dcondt(Ensemble *ensemble) {
     dcondt_dev_2 = Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
                                 Kokkos::MemoryUnmanaged>(
         col_view_2.data(), nlev, mam4::ConvProc::pcnst_extd);
+    // portion of dcondt due to convective transport (not checked here)
+    mam4::ColumnView col_view_3 =
+        mam4::validation::create_column_view(nlev * mam4::ConvProc::pcnst_extd);
+    dcondt_transport_dev = Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
+                                        Kokkos::MemoryUnmanaged>(
+        col_view_3.data(), nlev, mam4::ConvProc::pcnst_extd);
 
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
     Kokkos::parallel_for(
@@ -167,7 +173,7 @@ void initialize_dcondt(Ensemble *ensemble) {
               team, doconvproc_extd, iflux_method, disable_convective_transport,
               ktop, kbot, nlev, dpdry_i, fa_u, mu_i, md_i, chat_dev, gath_dev,
               conu_dev, cond_dev, dconudt_activa_dev, dconudt_wetdep_dev, dudp,
-              dddp, eudp, eddp, dcondt_dev);
+              dddp, eudp, eddp, dcondt_dev, dcondt_transport_dev);
 
           const int iflux_method_2 = 2;
           // flip a bit to trip a check in initialize_dcondt
@@ -178,7 +184,7 @@ void initialize_dcondt(Ensemble *ensemble) {
               disable_convective_transport, ktop, kbot, nlev, dpdry_i, fa_u,
               mu_i, md_i, chat_dev, gath_dev, conu_dev, cond_dev,
               dconudt_activa_dev, dconudt_wetdep_dev, dudp, dddp, eudp, eddp,
-              dcondt_dev_2);
+              dcondt_dev_2, dcondt_transport_dev);
         });
     // Check case of iflux_method == 2 which is not part of the e3sm tests.
     set_host("dcondt", nlev, mam4::ConvProc::pcnst_extd, dcondt_host_2,
