@@ -13,22 +13,22 @@ import numpy as np
 
 def mixing_ratios_remain_invariant(state):
     modes = state.prognostics.modes
-    return np.all(modes.accumulation.so4 == modes.accumulation.so40) and
-           np.all(modes.accumulation.pom == modes.accumulation.pom0) and
-           np.all(modes.accumulation.soa == modes.accumulation.soa0) and
-           np.all(modes.accumulation.bc  == modes.accumulation.bc0 ) and
-           np.all(modes.accumulation.dst == modes.accumulation.dst0) and
-           np.all(modes.accumulation.ncl == modes.accumulation.ncl0) and
+    return np.all(modes.accumulation.so4 == modes.accumulation.so40) and \
+           np.all(modes.accumulation.pom == modes.accumulation.pom0) and \
+           np.all(modes.accumulation.soa == modes.accumulation.soa0) and \
+           np.all(modes.accumulation.bc  == modes.accumulation.bc0 ) and \
+           np.all(modes.accumulation.dst == modes.accumulation.dst0) and \
+           np.all(modes.accumulation.ncl == modes.accumulation.ncl0) and \
            np.all(modes.accumulation.mom == modes.accumulation.mom0)
 
 def mixing_ratios_remain_uniform(state):
     modes = state.prognostics.modes
-    return np.all(modes.accumulation.so4 == modes.accumulation.so4[0]) and
-           np.all(modes.accumulation.pom == modes.accumulation.pom[0]) and
-           np.all(modes.accumulation.soa == modes.accumulation.soa[0]) and
-           np.all(modes.accumulation.bc  == modes.accumulation.bc[0] ) and
-           np.all(modes.accumulation.dst == modes.accumulation.dst[0]) and
-           np.all(modes.accumulation.ncl == modes.accumulation.nc[0]) and
+    return np.all(modes.accumulation.so4 == modes.accumulation.so4[0]) and \
+           np.all(modes.accumulation.pom == modes.accumulation.pom[0]) and \
+           np.all(modes.accumulation.soa == modes.accumulation.soa[0]) and \
+           np.all(modes.accumulation.bc  == modes.accumulation.bc[0] ) and \
+           np.all(modes.accumulation.dst == modes.accumulation.dst[0]) and \
+           np.all(modes.accumulation.ncl == modes.accumulation.nc[0]) and \
            np.all(modes.accumulation.mom == modes.accumulation.mom[0])
 
 
@@ -65,6 +65,7 @@ column(name = 'C4_uniform_state_without_mixing',
         'temperature': 273.0,                 # K; held fixed
         'pressure': 100000.0,                 # Pa; held fixed
         'initial_cloud_droplet_number': 0.0,  # m^-3
+        'relative_humidity': 0.0,              # unitless
     },
 
     aerosols = {
@@ -80,6 +81,7 @@ column(name = 'C4_uniform_state_without_mixing',
                         'so4': 1.0,
                     },
                 },
+            },
             'aitken': {'number_concentration': 0.},
             'coarse': {'number_concentration': 0.},
             'primary_carbon': {'number_concentration': 0.},

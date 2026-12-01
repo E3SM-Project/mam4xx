@@ -91,6 +91,11 @@ std::vector<Real> read_box_or_column_data(const char * section, PyObject *value,
   return values;
 }
 
+std::vector<Real> read_box_or_column_field(const char * section, PyObject *dict, const std::string &name) {
+  PyObject *value = PyDict_GetItemString(dict, name.c_str());
+  return read_box_or_column_data(section, value, name);
+}
+
 //----------------------------
 // Timestepping configuration
 //----------------------------
@@ -243,9 +248,9 @@ AtmosphereConfig read_atmosphere(PyObject *atmosphere) {
   EKAT_REQUIRE(PyDict_ContainsString(atmosphere, "relative_humidity"),
                "No atmosphere.relative_humidity specified");
 
-  cfg.temperature = read_box_or_column_data("atmosphere", atmosphere, "temperature");
-  cfg.pressure = read_box_or_column_data("atmosphere", atmosphere, "pressure");
-  cfg.relative_humidity = read_box_or_column_data("atmosphere", atmosphere, "relative_humidity");
+  cfg.temperature = read_box_or_column_field("atmosphere", atmosphere, "temperature");
+  cfg.pressure = read_box_or_column_field("atmosphere", atmosphere, "pressure");
+  cfg.relative_humidity = read_box_or_column_field("atmosphere", atmosphere, "relative_humidity");
 
   EKAT_REQUIRE(cfg.temperature.size() == cfg.pressure.size() and
                cfg.temperature.size() == cfg.relative_humidity.size(),
@@ -307,7 +312,6 @@ void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmo
     mixing_ratios.mass_mixing_ratios[aero_name] = std::vector<Real>(nlev);
   }
 
-
   // this isn't performant, but we don't care in a box/column model
   for (size_t k = 0; k < nlev; ++k) {
     Real total_aero_volume = mixing_ratios.number_mixing_ratio[k] * 
@@ -343,7 +347,7 @@ AerosolMixingRatiosConfig read_aerosol_mixing_ratios(const AtmosphereConfig &atm
   EKAT_REQUIRE(PyDict_ContainsString(mixing_ratios, "number_concentration"),
                "aerosols.modes." << mode_name << ".number_concentration not specified");
   auto ratios_label = std::string("aerosols.modes.") + std::string(which);
-  std::vector<Real> numc = read_box_or_column_data(ratios_label.c_str(), mixing_ratios, "number_concentration");
+  std::vector<Real> numc = read_box_or_column_field(ratios_label.c_str(), mixing_ratios, "number_concentration");
   size_t nlev = numc.size();
 
   // calculate number mixing ratio from number concentration
@@ -413,7 +417,6 @@ AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere, PyObject *aeroso
   while (PyDict_Next(modes, &pos, &key, &mode)) {
     EKAT_REQUIRE(PyUnicode_Check(key), "At least one aerosol mode name is not a string");
     const char *mode_name = PyUnicode_AsUTF8(key);
-    printf("Reading aerosol mode %s\n", mode_name);
     cfg.modes[mode_name] = read_aerosol_mode(atmosphere, mode, mode_name);
   }
   size_t n_levels = 0;
@@ -441,7 +444,7 @@ GasConfig read_gases(PyObject *gases) {
   while (PyDict_Next(gases, &pos, &key, &mode)) {
     EKAT_REQUIRE(PyUnicode_Check(key), "At least one gas name is not a string");
     const char *gas_name = PyUnicode_AsUTF8(key);
-    auto mass_mixing_ratios = read_box_or_column_data("gases", gases, gas_name);
+    auto mass_mixing_ratios = read_box_or_column_field("gases", gases, gas_name);
     for (size_t k = 0; k < mass_mixing_ratios.size(); ++k) {
       EKAT_REQUIRE(mass_mixing_ratios[k] >= 0.0,
           "Negative mass mixing ratio at level " << k << " for gas " << gas_name);
@@ -492,8 +495,31 @@ VerificationConfig read_verification(PyObject *verification) {
 // Python entry points
 //---------------------
 
+// Python wrapper for configuration, passed to box and column functions.
+typedef struct {
+  PyObject_HEAD
+  Config *config;
+} PyConfig;
+
+static PyTypeObject PyConfigType = {
+  PyVarObject_HEAD_INIT(NULL, 0)
+  "mamboxx.Config"   /* tp_name */
+};
+
+void create_py_config_type() {
+  PyConfigType.tp_new = PyType_GenericNew;
+  PyConfigType.tp_basicsize=sizeof(PyConfig);
+  //PyConfigType.tp_dealloc=(destructor) PyConfig_dealloc;
+  PyConfigType.tp_flags=Py_TPFLAGS_DEFAULT;
+  PyConfigType.tp_doc="Config";
+
+  PyType_Ready(&PyConfigType);
+  Py_INCREF(&PyConfigType);
+}
+
 PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
-  Config *config = (Config*)self;
+  PyConfig *py_config = (PyConfig*)self;
+  Config   *config    = py_config->config;
 
   char     *name;
   PyObject *parameter_sweep, *time, *control, *atmosphere, *aerosols, *gases,
@@ -501,26 +527,27 @@ PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
 
   static const char *keyword_list[] = {
     "name",
-    "parameter_sweep",
     "time",
     "control",
     "atmosphere",
     "aerosols",
     "gases",
-    "output",
     "verification",
+    // optional sections follow
+    "parameter_sweep",
+    "output",
     nullptr
   };
-  if (!PyArg_ParseTupleAndKeywords(args, keywords, "$sO!O!O!O!O!O!O!O!",
+  if (!PyArg_ParseTupleAndKeywords(args, keywords, "sO!O!O!O!O!O!|O!O!",
 #if Python3_VERSION_MINOR < 13
         (char**)keyword_list,
 #else
         keyword_list,
 #endif
-        &name, &PyDict_Type, &parameter_sweep, &PyDict_Type, &time,
-        &PyDict_Type, &control, &PyDict_Type, &atmosphere,
-        &PyDict_Type, &aerosols, &PyDict_Type, &gases,
-        &PyDict_Type, &output, &PyDict_Type, &verification))
+        &name, &PyDict_Type, &time, &PyDict_Type, &control,
+        &PyDict_Type, &atmosphere, &PyDict_Type, &aerosols,
+        &PyDict_Type, &gases, &PyDict_Type, &verification,
+        &PyDict_Type, parameter_sweep, &PyDict_Type, &output))
     return nullptr;
 
   // FIXME
@@ -543,7 +570,8 @@ PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
 }
 
 PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
-  Config *config = (Config*)self;
+  PyConfig *py_config = (PyConfig*)self;
+  Config   *config    = py_config->config;
 
   char     *name;
   PyObject *parameter_sweep, *time, *control, *atmosphere, *aerosols, *gases,
@@ -551,28 +579,28 @@ PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
 
   static const char *keyword_list[] = {
     "name",
-    "parameter_sweep",
     "time",
     "control",
     "atmosphere",
     "aerosols",
     "gases",
-    "output",
     "verification",
+    // optional sections follow
+    "parameter_sweep",
+    "output",
     nullptr
   };
-  if (!PyArg_ParseTupleAndKeywords(args, keywords, "$sO!O!O!O!O!O!O!O!",
+  if (!PyArg_ParseTupleAndKeywords(args, keywords, "sO!O!O!O!O!O!|O!O!",
 #if Python3_VERSION_MINOR < 13
         (char**)keyword_list,
 #else
         keyword_list,
 #endif
-        &name, &PyDict_Type, &parameter_sweep, &PyDict_Type, &time,
-        &PyDict_Type, &control, &PyDict_Type, &atmosphere,
-        &PyDict_Type, &aerosols, &PyDict_Type, &gases,
-        &PyDict_Type, &output, &PyDict_Type, &verification)) {
+        &name, &PyDict_Type, &time, &PyDict_Type, &control,
+        &PyDict_Type, &atmosphere, &PyDict_Type, &aerosols,
+        &PyDict_Type, &gases, &PyDict_Type, &verification,
+        &PyDict_Type, parameter_sweep, &PyDict_Type, &output))
     return nullptr;
-  }
 
   // FIXME
   EKAT_REQUIRE(time != nullptr, "No time section found in input");
@@ -596,14 +624,14 @@ PyMethodDef box_def = {
   "box",
   (PyCFunction)(void(*)(void))box,
   METH_VARARGS | METH_KEYWORDS,
-  """box(...) - run a box model simulation",  // docstring (TODO: should be longer)
+  "box(...) - run a box model simulation",  // docstring (TODO: should be longer)
 };
 
 PyMethodDef column_def = {
   "column",
-  (PyCFunction)(void(*)(void))box,
+  (PyCFunction)(void(*)(void))column,
   METH_VARARGS | METH_KEYWORDS,
-  """column(...) - run a single-column simulation",  // docstring (TODO: should be longer)
+  "column(...) - run a single-column simulation",  // docstring (TODO: should be longer)
 };
 
 // Registers Python functions and objects as global objects, returning a dictionary of these
@@ -621,15 +649,24 @@ PyObject* register_python_globals(Config &config) {
   PyObject *constants = PyDict_New();
   PyDict_SetItemString(constants, "gas_constant", PyFloat_FromDouble(8.314563841815325));
   PyDict_SetItemString(globals, "constants", constants);
+  Py_DECREF(constants);
+
+  // Create a Python representation of the config so we can pass it in.
+  create_py_config_type();
+  PyObject *py_config      = PyObject_CallNoArgs((PyObject*)&PyConfigType);
+  PyConfig *py_config_guts = (PyConfig*)py_config;
+  py_config_guts->config   = &config;
 
   if (mam4::nlev == 1) {
     // box model function
-    PyObject *box_function = PyCFunction_New(&box_def, (PyObject*)&config);
+    PyObject *box_function = PyCFunction_New(&box_def, py_config);
     PyDict_SetItemString(globals, "box", box_function);
+    Py_DECREF(box_function);
   } else {
     // column model function
-    PyObject *column_function = PyCFunction_New(&column_def, (PyObject*)&config);
+    PyObject *column_function = PyCFunction_New(&column_def, py_config);
     PyDict_SetItemString(globals, "column", column_function);
+    Py_DECREF(column_function);
   }
 
   return globals;
@@ -751,7 +788,6 @@ Config read_config(const std::string &filename) {
   EKAT_REQUIRE(not Py_IsInitialized(), "Python interpreter already initialized for some reason!");
   auto *globals = register_python_globals(config);
 
-  printf("Reading %s\n", filename.c_str());
   FILE *f = std::fopen(filename.c_str(), "r");
   PyObject *locals = PyDict_New();
   int close_file = 1;
