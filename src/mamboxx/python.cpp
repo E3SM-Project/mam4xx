@@ -75,11 +75,13 @@ T select_enum_from_string(std::string name, std::string value,
 std::vector<Real> read_box_or_column_data(const char * section, PyObject *value, const std::string &name) {
   EKAT_REQUIRE(PyFloat_Check(value) or PySequence_Check(value),
     section << "." << name << " is neither a scalar nor a column");
-  Py_ssize_t size = PyFloat_Check(value) ? 1 : PySequence_Size(value);
-  std::vector<Real> values(size);
-  if (PyFloat_Check(value)) { // scalar
-    values[0] = static_cast<Real>(PyFloat_AsDouble(value));
-  } else { // sequence
+  std::vector<Real> values(mam4::nlev);
+  if (PyFloat_Check(value)) { // a float in a column model means a uniform column!
+    std::fill(values.begin(), values.end(), static_cast<Real>(PyFloat_AsDouble(value)));
+  } else {
+    Py_ssize_t size = PySequence_Size(value);
+    EKAT_REQUIRE(size == mam4::nlev, section << "." << name <<
+                 " has the wrong number of values (" << size << ", should be " << mam4::nlev);
     PyObject *seq = PySequence_Fast(value, "Not a sequence!");
     for (Py_ssize_t i = 0; i < size; ++i) {
       PyObject *vi = PySequence_Fast_GET_ITEM(seq, i);
@@ -304,7 +306,7 @@ void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmo
 
   Real gmd = modal_geometric_mean_diameters.find(mode_name)->second;
   Real sigma = modal_geometric_mean_std_dev.find(mode_name)->second;
-  size_t nlev = mixing_ratios.number_mixing_ratio.size();
+  size_t nlev = mam4::nlev;
 
   for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end(); ++iter) {
     std::string aero_name = iter->first;
@@ -321,20 +323,24 @@ void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmo
       std::string  aero_name = iter->first;
       mam4::AeroId aero_id = iter->second;
       auto mf_iter = mass_fractions.find(aero_name);
-      EKAT_ASSERT(mf_iter != mass_fractions.end());
-      auto rho_iter = aero_mass_density.find(aero_name);
-      EKAT_ASSERT(rho_iter != aero_mass_density.end());
-      const std::vector<Real> &aero_mass_fractions = mf_iter->second;
-      Real aero_mass_density = rho_iter->second;
-      inv_total_aero_density += aero_mass_fractions[k] / aero_mass_density;
+      if (mf_iter != mass_fractions.end()) {
+        auto rho_iter = aero_mass_density.find(aero_name);
+        EKAT_ASSERT(rho_iter != aero_mass_density.end());
+        const std::vector<Real> &aero_mass_fractions = mf_iter->second;
+        Real aero_mass_density = rho_iter->second;
+        inv_total_aero_density += aero_mass_fractions[k] / aero_mass_density;
+      }
     }
     Real total_aero_mass_mixing_ratio = total_aero_volume / inv_total_aero_density;
     for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end(); ++iter) {
       std::string  aero_name = iter->first;
       mam4::AeroId aero_id = iter->second;
-      const std::vector<Real> &aero_mass_fractions = mass_fractions.find(aero_name)->second;
-      mixing_ratios.mass_mixing_ratios[aero_name][k] =
-        aero_mass_fractions[k] * total_aero_mass_mixing_ratio;
+      auto mf_iter = mass_fractions.find(aero_name);
+      if (mf_iter != mass_fractions.end()) {
+        const std::vector<Real> &aero_mass_fractions = mf_iter->second;
+        mixing_ratios.mass_mixing_ratios[aero_name][k] =
+          aero_mass_fractions[k] * total_aero_mass_mixing_ratio;
+      }
     }
   }
 }
@@ -348,7 +354,7 @@ AerosolMixingRatiosConfig read_aerosol_mixing_ratios(const AtmosphereConfig &atm
                "aerosols.modes." << mode_name << ".number_concentration not specified");
   auto ratios_label = std::string("aerosols.modes.") + std::string(which);
   std::vector<Real> numc = read_box_or_column_field(ratios_label.c_str(), mixing_ratios, "number_concentration");
-  size_t nlev = numc.size();
+  size_t nlev = mam4::nlev;
 
   // calculate number mixing ratio from number concentration
   cfg.number_mixing_ratio.resize(nlev);
@@ -398,13 +404,37 @@ AerosolModeConfig read_aerosol_mode(const AtmosphereConfig &atmosphere,
   cfg.name = mode_name;
 
   PyObject *interstitial = PyDict_GetItemString(mode, "interstitial");
-  EKAT_REQUIRE(interstitial != nullptr, "interstitial composition is not specified");
-  cfg.interstitial = read_aerosol_mixing_ratios(atmosphere, interstitial, "interstitial", mode_name);
+  if (interstitial != nullptr) {
+    cfg.interstitial = read_aerosol_mixing_ratios(atmosphere, interstitial, "interstitial", mode_name);
+  }
 
   PyObject *cloudborne = PyDict_GetItemString(mode, "cloudborne");
-  EKAT_REQUIRE(cloudborne != nullptr, "cloudborne composition is not specified");
-  cfg.cloudborne = read_aerosol_mixing_ratios(atmosphere, cloudborne, "cloudborne", mode_name);
+  if (cloudborne != nullptr) {
+    cfg.cloudborne = read_aerosol_mixing_ratios(atmosphere, cloudborne, "cloudborne", mode_name);
+  }
+
   return cfg;
+}
+
+bool nonzero_mixing_ratios_specified(const AerosolMixingRatiosConfig &mixing_ratios) {
+  bool mixing_ratios_specified = false;
+  size_t n = mixing_ratios.number_mixing_ratio.size();
+  if (mixing_ratios.number_mixing_ratio.size() > 0) {
+    if (mixing_ratios.mass_mixing_ratios.size() > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool aerosol_mixing_ratios_specified(const AerosolConfig &aerosols) {
+  for (auto iter = aerosols.modes.begin(); iter != aerosols.modes.end(); ++iter) {
+    if (nonzero_mixing_ratios_specified(iter->second.interstitial))
+      return true;
+    if (nonzero_mixing_ratios_specified(iter->second.cloudborne))
+      return true;
+  }
+  return false;
 }
 
 AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere, PyObject *aerosols) {
@@ -419,13 +449,16 @@ AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere, PyObject *aeroso
     const char *mode_name = PyUnicode_AsUTF8(key);
     cfg.modes[mode_name] = read_aerosol_mode(atmosphere, mode, mode_name);
   }
+
+  EKAT_REQUIRE(aerosol_mixing_ratios_specified(cfg), "No aerosol mixing ratios were specified");
+
   size_t n_levels = 0;
   for (auto iter = cfg.modes.begin(); iter != cfg.modes.end(); ++iter) {
     size_t n = iter->second.interstitial.number_mixing_ratio.size();
     if (n_levels == 0) {
       n_levels = n;
     } else {
-      EKAT_REQUIRE(n == n_levels,
+      EKAT_REQUIRE(n == 0 || n == n_levels,
           "found different numbers of vertical levels in aerosol modes: " << n_levels << ", " << n);
     }
   }
@@ -562,7 +595,7 @@ PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
   config->control = read_control(control);
   config->atmosphere = read_atmosphere(atmosphere);
   config->aerosols = read_aerosols(config->atmosphere, aerosols);
-  config->gases = read_gases(aerosols);
+  config->gases = read_gases(gases);
   config->verification = read_verification(verification);
 
   Py_INCREF(Py_None);
@@ -614,7 +647,7 @@ PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
   config->control = read_control(control);
   config->atmosphere = read_atmosphere(atmosphere);
   config->aerosols = read_aerosols(config->atmosphere, aerosols);
-  config->gases = read_gases(aerosols);
+  config->gases = read_gases(gases);
 
   Py_INCREF(Py_None);
   return Py_None;
@@ -800,15 +833,6 @@ Config read_config(const std::string &filename) {
 
   size_t num_modes = config.aerosols.modes.size();
   EKAT_REQUIRE(num_modes > 0, "no aerosol modes specified");
-
-  // verify that # of vertical levels is the same everywhere
-  size_t n_atm    = config.atmosphere.temperature.size();
-  size_t n_aero_i = config.aerosols.modes.begin()->second.interstitial.number_mixing_ratio.size();
-  size_t n_aero_c = config.aerosols.modes.begin()->second.cloudborne.number_mixing_ratio.size();
-  size_t n_gas    = config.aerosols.modes.size();
-  EKAT_REQUIRE(n_atm == n_aero_i == n_aero_c == n_gas,
-      "number of vertical levels differs for atmosphere (" << n_atm << "), aerosols (" <<
-      n_aero_i << ", " << n_aero_c << "), and gases (" << n_gas);
 
   return config;
 }
