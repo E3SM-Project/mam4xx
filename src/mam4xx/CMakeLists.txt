@@ -21,7 +21,6 @@ install(FILES
         gasaerexch_soaexch.hpp
         gas_chem.hpp
         gas_chem_mechanism.hpp
-        kerminen2002.hpp
         kohler.hpp
         mam4.hpp
         mam4_types.hpp
