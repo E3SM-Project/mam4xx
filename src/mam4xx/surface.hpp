@@ -5,7 +5,10 @@
 #ifndef MAM4XX_SURFACE_HPP
 #define MAM4XX_SURFACE_HPP
 
+#include <mam4xx/mam4_config.hpp>
+
 #include <ekat_assert.hpp>
+#include <ekat_kokkos_types.hpp>
 
 namespace mam4 {
 

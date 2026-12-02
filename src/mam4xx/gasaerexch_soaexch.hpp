@@ -7,7 +7,7 @@
 #define MAM4XX_GASAEREXCH_SOAEXCH_HPP
 
 #include "aero_config.hpp"
-#include "aero_modes.hpp"
+#include "gas_species.hpp"
 #include "mam4_math.hpp"
 
 namespace mam4 {

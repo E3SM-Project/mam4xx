@@ -6,6 +6,9 @@
 #ifndef MAM4XX_KERMINEN2002_HPP
 #define MAM4XX_KERMINEN2002_HPP
 
+#include "mam4_constants.hpp"
+#include "mam4_math.hpp"
+
 namespace mam4::kerminen2002 {
 
 /// The functions in this file implement parameterizations described in
@@ -117,7 +120,7 @@ Real growth_parameter(const Real c_so4, const Real c_nh4,
                       const Real nh4_to_so4_molar_ratio, const Real temp,
                       const Real rel_hum, const Real d_dry_crit,
                       const Real d_wet_crit, const Real d_dry_grown,
-                      const Real rho_grown, const Ral rho_air,
+                      const Real rho_grown, const Real rho_air,
                       const Real mw_h2so4) {
   // Compute the wet/dry volume ratio using the simple Kohler approximation
   // for ammonium sulfate and bisulfate.

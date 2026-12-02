@@ -6,6 +6,9 @@
 #ifndef MAM4XX_WANG2008_HPP
 #define MAM4XX_WANG2008_HPP
 
+#include <ekat_kokkos_types.hpp>
+#include <mam4xx/mam4_config.hpp>
+
 namespace mam4::wang2008 {
 
 /// The functions in this file implement parameterizations described in

@@ -3,6 +3,7 @@
 
 #include "aero_config.hpp"
 #include "aero_modes.hpp"
+#include "mam4_constants.hpp"
 #include "mam4_math.hpp"
 #include "mam4_types.hpp"
 

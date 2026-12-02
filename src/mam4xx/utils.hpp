@@ -10,6 +10,7 @@
 #include "aero_modes.hpp"
 #include "atmosphere.hpp"
 #include "gas_chem_mechanism.hpp"
+#include "gas_species.hpp"
 #include "mam4_math.hpp"
 
 #include <ekat_math_utils.hpp>
