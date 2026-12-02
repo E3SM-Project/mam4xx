@@ -23,9 +23,7 @@ int PyDict_ContainsString(PyObject *dict, const char *field) {
   return result;
 }
 
-int PyLong_AsInt(PyObject *obj) {
-  return (int)PyLong_AsLong(obj);
-}
+int PyLong_AsInt(PyObject *obj) { return (int)PyLong_AsLong(obj); }
 
 #endif
 
@@ -34,36 +32,49 @@ int PyLong_AsInt(PyObject *obj) {
 //---------------------------
 
 int get_int_field(const char *section, PyObject *dict, const char *field) {
-  EKAT_REQUIRE(PyDict_ContainsString(dict, field), "section " << section << " is missing " << field);
+  EKAT_REQUIRE(PyDict_ContainsString(dict, field),
+               "section " << section << " is missing " << field);
   PyObject *value = PyDict_GetItemString(dict, field);
-  EKAT_REQUIRE(PyLong_Check(value), "provided " << field << " in section " << section << " is not an integer");
+  EKAT_REQUIRE(PyLong_Check(value), "provided " << field << " in section "
+                                                << section
+                                                << " is not an integer");
   return PyLong_AsInt(value);
 }
 
 Real get_real_field(const char *section, PyObject *dict, const char *field) {
-  EKAT_REQUIRE(PyDict_ContainsString(dict, field), "section " << section << " is missing " << field);
+  EKAT_REQUIRE(PyDict_ContainsString(dict, field),
+               "section " << section << " is missing " << field);
   PyObject *value = PyDict_GetItemString(dict, field);
-  EKAT_REQUIRE(PyFloat_Check(value), "provided " << field << " in section " << section << " is not a float");
+  EKAT_REQUIRE(PyFloat_Check(value), "provided " << field << " in section "
+                                                 << section
+                                                 << " is not a float");
   return static_cast<Real>(PyFloat_AsDouble(value));
 }
 
 bool get_bool_field(const char *section, PyObject *dict, const char *field) {
-  EKAT_REQUIRE(PyDict_ContainsString(dict, field), "section " << section << " is missing " << field);
+  EKAT_REQUIRE(PyDict_ContainsString(dict, field),
+               "section " << section << " is missing " << field);
   PyObject *value = PyDict_GetItemString(dict, field);
-  EKAT_REQUIRE(PyBool_Check(value), "provided " << field << " in section " << section << " is not a boolean");
+  EKAT_REQUIRE(PyBool_Check(value), "provided " << field << " in section "
+                                                << section
+                                                << " is not a boolean");
   return value == Py_True;
 }
 
-std::string get_string_field(const char *section, PyObject *dict, const char *field) {
-  EKAT_REQUIRE(PyDict_ContainsString(dict, field), "section " << section << " is missing " << field);
+std::string get_string_field(const char *section, PyObject *dict,
+                             const char *field) {
+  EKAT_REQUIRE(PyDict_ContainsString(dict, field),
+               "section " << section << " is missing " << field);
   PyObject *value = PyDict_GetItemString(dict, field);
-  EKAT_REQUIRE(PyUnicode_Check(value), "provided " << field << " in section " << section << " is not a string");
+  EKAT_REQUIRE(PyUnicode_Check(value), "provided " << field << " in section "
+                                                   << section
+                                                   << " is not a string");
   return std::string(PyUnicode_AsUTF8(value));
 }
 
 template <typename T, unsigned long N>
 T select_enum_from_string(std::string name, std::string value,
-                          std::array<std::string, N>    options) {
+                          std::array<std::string, N> options) {
   for (unsigned long i = 0; i < N; ++i) {
     if (value == options[i])
       return static_cast<T>(i);
@@ -72,20 +83,25 @@ T select_enum_from_string(std::string name, std::string value,
   return static_cast<T>(-1);
 }
 
-std::vector<Real> read_box_or_column_data(const char * section, PyObject *value, const std::string &name) {
+std::vector<Real> read_box_or_column_data(const char *section, PyObject *value,
+                                          const std::string &name) {
   EKAT_REQUIRE(PyFloat_Check(value) or PySequence_Check(value),
-    section << "." << name << " is neither a scalar nor a column");
+               section << "." << name << " is neither a scalar nor a column");
   std::vector<Real> values(mam4::nlev);
-  if (PyFloat_Check(value)) { // a float in a column model means a uniform column!
-    std::fill(values.begin(), values.end(), static_cast<Real>(PyFloat_AsDouble(value)));
+  if (PyFloat_Check(
+          value)) { // a float in a column model means a uniform column!
+    std::fill(values.begin(), values.end(),
+              static_cast<Real>(PyFloat_AsDouble(value)));
   } else {
     Py_ssize_t size = PySequence_Size(value);
-    EKAT_REQUIRE(size == mam4::nlev, section << "." << name <<
-                 " has the wrong number of values (" << size << ", should be " << mam4::nlev);
+    EKAT_REQUIRE(size == mam4::nlev,
+                 section << "." << name << " has the wrong number of values ("
+                         << size << ", should be " << mam4::nlev);
     PyObject *seq = PySequence_Fast(value, "Not a sequence!");
     for (Py_ssize_t i = 0; i < size; ++i) {
       PyObject *vi = PySequence_Fast_GET_ITEM(seq, i);
-      EKAT_REQUIRE(PyFloat_Check(vi), "Item " << i << " in " << section << "." << name << " is not a float!");
+      EKAT_REQUIRE(PyFloat_Check(vi), "Item " << i << " in " << section << "."
+                                              << name << " is not a float!");
       values[i] = PyFloat_AsDouble(vi);
     }
     Py_DECREF(seq);
@@ -93,7 +109,8 @@ std::vector<Real> read_box_or_column_data(const char * section, PyObject *value,
   return values;
 }
 
-std::vector<Real> read_box_or_column_field(const char * section, PyObject *dict, const std::string &name) {
+std::vector<Real> read_box_or_column_field(const char *section, PyObject *dict,
+                                           const std::string &name) {
   PyObject *value = PyDict_GetItemString(dict, name.c_str());
   return read_box_or_column_data(section, value, name);
 }
@@ -118,31 +135,37 @@ TimeConfig read_time(PyObject *time) {
 mam4::microphysics::GasAerosolExchangeConfig
 read_gas_aerosol_exchange_config(PyObject *gas_aerosol_exchange) {
   return mam4::microphysics::GasAerosolExchangeConfig{
-    .enable = get_bool_field("microphysics.gas_aerosol_exchange", gas_aerosol_exchange, "enable"),
+      .enable = get_bool_field("microphysics.gas_aerosol_exchange",
+                               gas_aerosol_exchange, "enable"),
   };
 }
 
-mam4::microphysics::CoagulationConfig read_coagulation_config(PyObject *coagulation) {
+mam4::microphysics::CoagulationConfig
+read_coagulation_config(PyObject *coagulation) {
   return mam4::microphysics::CoagulationConfig{
-    .enable = get_bool_field("microphysics.coagulation", coagulation, "enable"),
+      .enable =
+          get_bool_field("microphysics.coagulation", coagulation, "enable"),
   };
 }
 
-mam4::microphysics::GasChemistryConfig read_gas_chemistry_config(PyObject *gas_chemistry) {
+mam4::microphysics::GasChemistryConfig
+read_gas_chemistry_config(PyObject *gas_chemistry) {
   return mam4::microphysics::GasChemistryConfig{
-    .enable = get_bool_field("microphysics.gas_chemistry", gas_chemistry, "enable"),
+      .enable =
+          get_bool_field("microphysics.gas_chemistry", gas_chemistry, "enable"),
   };
 }
 
 mam4::microphysics::RenameConfig read_rename_config(PyObject *rename) {
   return mam4::microphysics::RenameConfig{
-    .enable = get_bool_field("microphysics.rename", rename, "enable"),
+      .enable = get_bool_field("microphysics.rename", rename, "enable"),
   };
 }
 
-mam4::microphysics::NucleationConfig read_nucleation_config(PyObject *nucleation) {
+mam4::microphysics::NucleationConfig
+read_nucleation_config(PyObject *nucleation) {
   return mam4::microphysics::NucleationConfig{
-    .enable = get_bool_field("microphysics.nucleation", nucleation, "enable"),
+      .enable = get_bool_field("microphysics.nucleation", nucleation, "enable"),
   };
 }
 
@@ -153,8 +176,10 @@ mam4::microphysics::Config read_microphysics_config(PyObject *microphys) {
     config.coagulation = read_coagulation_config(coagulation);
   }
   if (PyDict_ContainsString(microphys, "gas_aerosol_exchange")) {
-    PyObject *gas_aerosol_exchange = PyDict_GetItemString(microphys, "gas_aerosol_exchange");
-    config.gas_aerosol_exchange = read_gas_aerosol_exchange_config(gas_aerosol_exchange);
+    PyObject *gas_aerosol_exchange =
+        PyDict_GetItemString(microphys, "gas_aerosol_exchange");
+    config.gas_aerosol_exchange =
+        read_gas_aerosol_exchange_config(gas_aerosol_exchange);
   }
   if (PyDict_ContainsString(microphys, "gas_chemistry")) {
     PyObject *gas_chemistry = PyDict_GetItemString(microphys, "gas_chemistry");
@@ -179,43 +204,49 @@ mam4::aerosol_cloud_interaction::DropletActivationConfig
 read_droplet_activation_config(PyObject *droplet_activation) {
   using CriticalRelation = mam4::aerosol_cloud_interaction::CriticalRelation;
   static std::array<std::string, 1> critical_relations = {
-    "dilute_kappa_kohler",
+      "dilute_kappa_kohler",
   };
   static std::array<CriticalRelation, 1> critical_relation_enums = {
       CriticalRelation::DiluteKappaKohler,
-    };
+  };
   std::string critical_relation =
-    get_string_field("aerosol_cloud_interaction.critical_relation",
-                     droplet_activation, "critical_relation");
+      get_string_field("aerosol_cloud_interaction.critical_relation",
+                       droplet_activation, "critical_relation");
   return mam4::aerosol_cloud_interaction::DropletActivationConfig{
-    .enable = get_bool_field("aerosol_cloud_interaction.droplet_activation",
-                             droplet_activation, "enable"),
-    .critical_relation = select_enum_from_string<CriticalRelation>("aerosol_cloud_interaction.critical_relation",
-                                                 critical_relation, critical_relations),
+      .enable = get_bool_field("aerosol_cloud_interaction.droplet_activation",
+                               droplet_activation, "enable"),
+      .critical_relation = select_enum_from_string<CriticalRelation>(
+          "aerosol_cloud_interaction.critical_relation", critical_relation,
+          critical_relations),
   };
 }
 
 mam4::aerosol_cloud_interaction::IceNucleationConfig
 read_ice_nucleation_config(PyObject *ice_nucleation) {
   return mam4::aerosol_cloud_interaction::IceNucleationConfig{
-    .enable = get_bool_field("aerosol_cloud_interaction.ice_nucleation",
-                             ice_nucleation, "enable"),
-    .subgrid = get_real_field("aerosol_cloud_interaction.ice_nucleation",
-                              ice_nucleation, "subgrid"),
-    .so4_size_threshold = get_real_field("aerosol_cloud_interaction.ice_nucleation",
-                                         ice_nucleation, "so4_size_threshold"),
+      .enable = get_bool_field("aerosol_cloud_interaction.ice_nucleation",
+                               ice_nucleation, "enable"),
+      .subgrid = get_real_field("aerosol_cloud_interaction.ice_nucleation",
+                                ice_nucleation, "subgrid"),
+      .so4_size_threshold =
+          get_real_field("aerosol_cloud_interaction.ice_nucleation",
+                         ice_nucleation, "so4_size_threshold"),
   };
 }
 
-mam4::aerosol_cloud_interaction::Config read_aerosol_cloud_interaction_config(PyObject *aci) {
+mam4::aerosol_cloud_interaction::Config
+read_aerosol_cloud_interaction_config(PyObject *aci) {
   mam4::aerosol_cloud_interaction::Config config = {};
   if (PyDict_ContainsString(aci, "droplet_activation")) {
-    PyObject *droplet_activation = PyDict_GetItemString(aci, "droplet_activation");
-    config.dropmixnuc.droplet_activation = read_droplet_activation_config(droplet_activation);
+    PyObject *droplet_activation =
+        PyDict_GetItemString(aci, "droplet_activation");
+    config.dropmixnuc.droplet_activation =
+        read_droplet_activation_config(droplet_activation);
   }
   if (PyDict_ContainsString(aci, "ice_nucleation")) {
     PyObject *ice_nucleation = PyDict_GetItemString(aci, "ice_nucleation");
-    config.dropmixnuc.ice_nucleation = read_ice_nucleation_config(ice_nucleation);
+    config.dropmixnuc.ice_nucleation =
+        read_ice_nucleation_config(ice_nucleation);
   }
   return config;
 }
@@ -250,21 +281,27 @@ AtmosphereConfig read_atmosphere(PyObject *atmosphere) {
   EKAT_REQUIRE(PyDict_ContainsString(atmosphere, "relative_humidity"),
                "No atmosphere.relative_humidity specified");
 
-  cfg.temperature = read_box_or_column_field("atmosphere", atmosphere, "temperature");
+  cfg.temperature =
+      read_box_or_column_field("atmosphere", atmosphere, "temperature");
   cfg.pressure = read_box_or_column_field("atmosphere", atmosphere, "pressure");
-  cfg.relative_humidity = read_box_or_column_field("atmosphere", atmosphere, "relative_humidity");
+  cfg.relative_humidity =
+      read_box_or_column_field("atmosphere", atmosphere, "relative_humidity");
 
-  EKAT_REQUIRE(cfg.temperature.size() == cfg.pressure.size() and
-               cfg.temperature.size() == cfg.relative_humidity.size(),
-               "size mismatch in atmosphere data: all arrays must be the same length");
+  EKAT_REQUIRE(
+      cfg.temperature.size() == cfg.pressure.size() and
+          cfg.temperature.size() == cfg.relative_humidity.size(),
+      "size mismatch in atmosphere data: all arrays must be the same length");
 
   for (size_t i = 0; i < cfg.temperature.size(); ++i) {
     EKAT_REQUIRE(cfg.temperature[i] > 0.0,
-        "non-positive atmosphere.temperature[" << i << "]: " << cfg.temperature[i]);
-    EKAT_REQUIRE(cfg.pressure[i] > 0.0,
-        "non-positive atmosphere.pressure[" << i << "]: " << cfg.pressure[i]);
-    EKAT_REQUIRE(cfg.relative_humidity[i] >= 0.0 and cfg.relative_humidity[i] <= 1.0,
-        "invalid atmosphere.relative_humidity[" << i << "]: " << cfg.relative_humidity[i]);
+                 "non-positive atmosphere.temperature["
+                     << i << "]: " << cfg.temperature[i]);
+    EKAT_REQUIRE(cfg.pressure[i] > 0.0, "non-positive atmosphere.pressure["
+                                            << i << "]: " << cfg.pressure[i]);
+    EKAT_REQUIRE(cfg.relative_humidity[i] >= 0.0 and
+                     cfg.relative_humidity[i] <= 1.0,
+                 "invalid atmosphere.relative_humidity["
+                     << i << "]: " << cfg.relative_humidity[i]);
   }
 
   // compute the water vapor mixing ratio
@@ -276,39 +313,40 @@ AtmosphereConfig read_atmosphere(PyObject *atmosphere) {
 // Aerosol state configuration
 //-----------------------------
 
-void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmosphere,
-                                                    const std::map<std::string, std::vector<Real>> &mass_fractions,
-                                                    const std::string &mode_name,
-                                                    AerosolMixingRatiosConfig &mixing_ratios) {
+void compute_mass_mixing_ratios_from_mass_fractions(
+    const AtmosphereConfig &atmosphere,
+    const std::map<std::string, std::vector<Real>> &mass_fractions,
+    const std::string &mode_name, AerosolMixingRatiosConfig &mixing_ratios) {
 
   // FIXME: need to check these quantities
   const std::map<std::string, Real> modal_geometric_mean_diameters = {
-    {"accumulation", mam4::mam4_accum_nom_diameter_m},
-    {"aitken", mam4::mam4_aitken_nom_diameter_m},
-    {"coarse", mam4::mam4_coarse_nom_diameter_m},
-    {"primary_carbon", mam4::mam4_primary_carbon_nom_diameter_m},
+      {"accumulation", mam4::mam4_accum_nom_diameter_m},
+      {"aitken", mam4::mam4_aitken_nom_diameter_m},
+      {"coarse", mam4::mam4_coarse_nom_diameter_m},
+      {"primary_carbon", mam4::mam4_primary_carbon_nom_diameter_m},
   };
   const std::map<std::string, Real> modal_geometric_mean_std_dev = {
-    {"accumulation", mam4::mam4_accum_mead_std_dev},
-    {"aitken", mam4::mam4_aitken_mead_std_dev},
-    {"coarse", mam4::mam4_coarse_mead_std_dev},
-    {"primary_carbon", mam4::mam4_primary_carbon_mead_std_dev},
+      {"accumulation", mam4::mam4_accum_mead_std_dev},
+      {"aitken", mam4::mam4_aitken_mead_std_dev},
+      {"coarse", mam4::mam4_coarse_mead_std_dev},
+      {"primary_carbon", mam4::mam4_primary_carbon_mead_std_dev},
   };
   const std::map<std::string, Real> aero_mass_density = {
-    {"bc", mam4::defaults::mam4_density_bc},
-    {"dst", mam4::defaults::mam4_density_dst},
-    {"mom", mam4::defaults::mam4_density_mom},
-    {"ncl", mam4::defaults::mam4_density_nacl},
-    {"pom", mam4::defaults::mam4_density_pom},
-    {"soa", mam4::defaults::mam4_density_soa},
-    {"so4", mam4::defaults::mam4_density_so4},
+      {"bc", mam4::defaults::mam4_density_bc},
+      {"dst", mam4::defaults::mam4_density_dst},
+      {"mom", mam4::defaults::mam4_density_mom},
+      {"ncl", mam4::defaults::mam4_density_nacl},
+      {"pom", mam4::defaults::mam4_density_pom},
+      {"soa", mam4::defaults::mam4_density_soa},
+      {"so4", mam4::defaults::mam4_density_so4},
   };
 
   Real gmd = modal_geometric_mean_diameters.find(mode_name)->second;
   Real sigma = modal_geometric_mean_std_dev.find(mode_name)->second;
   size_t nlev = mam4::nlev;
 
-  for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end(); ++iter) {
+  for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end();
+       ++iter) {
     std::string aero_name = iter->first;
     mixing_ratios.mass_mixing_ratios[aero_name] = std::vector<Real>(nlev);
     mixing_ratios.mass_mixing_ratios[aero_name] = std::vector<Real>(nlev);
@@ -316,11 +354,13 @@ void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmo
 
   // this isn't performant, but we don't care in a box/column model
   for (size_t k = 0; k < nlev; ++k) {
-    Real total_aero_volume = mixing_ratios.number_mixing_ratio[k] * 
-                             mam4::cube(gmd) * (M_PI/6.0) * mam4::exp(4.5*sigma*sigma);
+    Real total_aero_volume = mixing_ratios.number_mixing_ratio[k] *
+                             mam4::cube(gmd) * (M_PI / 6.0) *
+                             mam4::exp(4.5 * sigma * sigma);
     Real inv_total_aero_density = 0.0;
-    for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end(); ++iter) {
-      std::string  aero_name = iter->first;
+    for (auto iter = aero_ids_for_names.begin();
+         iter != aero_ids_for_names.end(); ++iter) {
+      std::string aero_name = iter->first;
       mam4::AeroId aero_id = iter->second;
       auto mf_iter = mass_fractions.find(aero_name);
       if (mf_iter != mass_fractions.end()) {
@@ -331,40 +371,51 @@ void compute_mass_mixing_ratios_from_mass_fractions(const AtmosphereConfig &atmo
         inv_total_aero_density += aero_mass_fractions[k] / aero_mass_density;
       }
     }
-    Real total_aero_mass_mixing_ratio = total_aero_volume / inv_total_aero_density;
-    for (auto iter = aero_ids_for_names.begin(); iter != aero_ids_for_names.end(); ++iter) {
-      std::string  aero_name = iter->first;
+    Real total_aero_mass_mixing_ratio =
+        total_aero_volume / inv_total_aero_density;
+    for (auto iter = aero_ids_for_names.begin();
+         iter != aero_ids_for_names.end(); ++iter) {
+      std::string aero_name = iter->first;
       mam4::AeroId aero_id = iter->second;
       auto mf_iter = mass_fractions.find(aero_name);
       if (mf_iter != mass_fractions.end()) {
         const std::vector<Real> &aero_mass_fractions = mf_iter->second;
         mixing_ratios.mass_mixing_ratios[aero_name][k] =
-          aero_mass_fractions[k] * total_aero_mass_mixing_ratio;
+            aero_mass_fractions[k] * total_aero_mass_mixing_ratio;
       }
     }
   }
 }
 
-AerosolMixingRatiosConfig read_aerosol_mixing_ratios(const AtmosphereConfig &atmosphere,
-                                                     PyObject *mixing_ratios, const char *which,
-                                                     const char *mode_name) {
+AerosolMixingRatiosConfig
+read_aerosol_mixing_ratios(const AtmosphereConfig &atmosphere,
+                           PyObject *mixing_ratios, const char *which,
+                           const char *mode_name) {
   AerosolMixingRatiosConfig cfg = {};
-  EKAT_REQUIRE(PyDict_Check(mixing_ratios), std::string(which) << "mixing ratios must be a dict");
+  EKAT_REQUIRE(PyDict_Check(mixing_ratios),
+               std::string(which) << "mixing ratios must be a dict");
   EKAT_REQUIRE(PyDict_ContainsString(mixing_ratios, "number_concentration"),
-               "aerosols.modes." << mode_name << ".number_concentration not specified");
+               "aerosols.modes." << mode_name
+                                 << ".number_concentration not specified");
   auto ratios_label = std::string("aerosols.modes.") + std::string(which);
-  std::vector<Real> numc = read_box_or_column_field(ratios_label.c_str(), mixing_ratios, "number_concentration");
+  std::vector<Real> numc = read_box_or_column_field(
+      ratios_label.c_str(), mixing_ratios, "number_concentration");
   size_t nlev = mam4::nlev;
 
   // calculate number mixing ratio from number concentration
   cfg.number_mixing_ratio.resize(nlev);
   for (size_t k = 0; k < nlev; ++k) {
     EKAT_REQUIRE(numc[k] >= 0.0,
-        "Negative " << which << " aerosol number concentration at level " << k <<
-        " in mode " << mode_name);
-    // # of moles air / volume = pressure / (R x temperature) by the ideal gas law
-    Real air_molar_concentration = atmosphere.pressure[k] / (mam4::Constants::r_gas_dry_air * atmosphere.temperature[k]);
-    cfg.number_mixing_ratio[k] = numc[k] / air_molar_concentration / mam4::Constants::molec_weight_dry_air;
+                 "Negative " << which
+                             << " aerosol number concentration at level " << k
+                             << " in mode " << mode_name);
+    // # of moles air / volume = pressure / (R x temperature) by the ideal gas
+    // law
+    Real air_molar_concentration =
+        atmosphere.pressure[k] /
+        (mam4::Constants::r_gas_dry_air * atmosphere.temperature[k]);
+    cfg.number_mixing_ratio[k] = numc[k] / air_molar_concentration /
+                                 mam4::Constants::molec_weight_dry_air;
   }
 
   // read aerosol species mass fractions
@@ -376,47 +427,57 @@ AerosolMixingRatiosConfig read_aerosol_mixing_ratios(const AtmosphereConfig &atm
   Py_ssize_t pos = 0;
   PyObject *key, *mf_value;
   while (PyDict_Next(mf, &pos, &key, &mf_value)) {
-    EKAT_REQUIRE(PyUnicode_Check(key), "At least one aerosol mode name is not a string");
+    EKAT_REQUIRE(PyUnicode_Check(key),
+                 "At least one aerosol mode name is not a string");
     std::string species_name = PyUnicode_AsUTF8(key);
-    auto section_name = std::string("aerosols.") + mode_name + "." + which + "." + species_name;
-    auto mass_fraction = read_box_or_column_data(section_name.c_str(), mf_value, species_name);
+    auto section_name =
+        std::string("aerosols.") + mode_name + "." + which + "." + species_name;
+    auto mass_fraction =
+        read_box_or_column_data(section_name.c_str(), mf_value, species_name);
     for (size_t k = 0; k < mass_fraction.size(); ++k) {
       EKAT_REQUIRE(mass_fraction[k] >= 0.0,
-        "aerosols." << mode_name << ".mass_fractions." << species_name << "[" << k << "] is negative");
+                   "aerosols." << mode_name << ".mass_fractions."
+                               << species_name << "[" << k << "] is negative");
       total_mass_fraction[k] += mass_fraction[k];
     }
   }
   for (size_t k = 0; k < total_mass_fraction.size(); ++k) {
-    EKAT_REQUIRE(total_mass_fraction[k] <= 1.0, 
-        "Total aerosol mass fraction in mode " << mode_name << " exceeds 1");
+    EKAT_REQUIRE(total_mass_fraction[k] <= 1.0,
+                 "Total aerosol mass fraction in mode " << mode_name
+                                                        << " exceeds 1");
   }
 
-  compute_mass_mixing_ratios_from_mass_fractions(atmosphere, mass_fractions, mode_name, cfg);
-  
+  compute_mass_mixing_ratios_from_mass_fractions(atmosphere, mass_fractions,
+                                                 mode_name, cfg);
+
   return cfg;
 }
 
 AerosolModeConfig read_aerosol_mode(const AtmosphereConfig &atmosphere,
                                     PyObject *mode, const char *mode_name) {
-  EKAT_REQUIRE(PyDict_Check(mode), "aerosols.modes." << mode_name << " must be a dict");
+  EKAT_REQUIRE(PyDict_Check(mode),
+               "aerosols.modes." << mode_name << " must be a dict");
 
   AerosolModeConfig cfg = {};
   cfg.name = mode_name;
 
   PyObject *interstitial = PyDict_GetItemString(mode, "interstitial");
   if (interstitial != nullptr) {
-    cfg.interstitial = read_aerosol_mixing_ratios(atmosphere, interstitial, "interstitial", mode_name);
+    cfg.interstitial = read_aerosol_mixing_ratios(atmosphere, interstitial,
+                                                  "interstitial", mode_name);
   }
 
   PyObject *cloudborne = PyDict_GetItemString(mode, "cloudborne");
   if (cloudborne != nullptr) {
-    cfg.cloudborne = read_aerosol_mixing_ratios(atmosphere, cloudborne, "cloudborne", mode_name);
+    cfg.cloudborne = read_aerosol_mixing_ratios(atmosphere, cloudborne,
+                                                "cloudborne", mode_name);
   }
 
   return cfg;
 }
 
-bool nonzero_mixing_ratios_specified(const AerosolMixingRatiosConfig &mixing_ratios) {
+bool nonzero_mixing_ratios_specified(
+    const AerosolMixingRatiosConfig &mixing_ratios) {
   bool mixing_ratios_specified = false;
   size_t n = mixing_ratios.number_mixing_ratio.size();
   if (mixing_ratios.number_mixing_ratio.size() > 0) {
@@ -428,7 +489,8 @@ bool nonzero_mixing_ratios_specified(const AerosolMixingRatiosConfig &mixing_rat
 }
 
 bool aerosol_mixing_ratios_specified(const AerosolConfig &aerosols) {
-  for (auto iter = aerosols.modes.begin(); iter != aerosols.modes.end(); ++iter) {
+  for (auto iter = aerosols.modes.begin(); iter != aerosols.modes.end();
+       ++iter) {
     if (nonzero_mixing_ratios_specified(iter->second.interstitial))
       return true;
     if (nonzero_mixing_ratios_specified(iter->second.cloudborne))
@@ -437,20 +499,24 @@ bool aerosol_mixing_ratios_specified(const AerosolConfig &aerosols) {
   return false;
 }
 
-AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere, PyObject *aerosols) {
+AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere,
+                            PyObject *aerosols) {
   AerosolConfig cfg = {};
-  EKAT_REQUIRE(PyDict_ContainsString(aerosols, "modes"), "No aerosol.modes specified");
+  EKAT_REQUIRE(PyDict_ContainsString(aerosols, "modes"),
+               "No aerosol.modes specified");
   PyObject *modes = PyDict_GetItemString(aerosols, "modes");
   EKAT_REQUIRE(PyDict_Check(modes), "aerosol.modes must be a dict");
   Py_ssize_t pos = 0;
   PyObject *key, *mode;
   while (PyDict_Next(modes, &pos, &key, &mode)) {
-    EKAT_REQUIRE(PyUnicode_Check(key), "At least one aerosol mode name is not a string");
+    EKAT_REQUIRE(PyUnicode_Check(key),
+                 "At least one aerosol mode name is not a string");
     const char *mode_name = PyUnicode_AsUTF8(key);
     cfg.modes[mode_name] = read_aerosol_mode(atmosphere, mode, mode_name);
   }
 
-  EKAT_REQUIRE(aerosol_mixing_ratios_specified(cfg), "No aerosol mixing ratios were specified");
+  EKAT_REQUIRE(aerosol_mixing_ratios_specified(cfg),
+               "No aerosol mixing ratios were specified");
 
   size_t n_levels = 0;
   for (auto iter = cfg.modes.begin(); iter != cfg.modes.end(); ++iter) {
@@ -458,8 +524,10 @@ AerosolConfig read_aerosols(const AtmosphereConfig &atmosphere, PyObject *aeroso
     if (n_levels == 0) {
       n_levels = n;
     } else {
-      EKAT_REQUIRE(n == 0 || n == n_levels,
-          "found different numbers of vertical levels in aerosol modes: " << n_levels << ", " << n);
+      EKAT_REQUIRE(
+          n == 0 || n == n_levels,
+          "found different numbers of vertical levels in aerosol modes: "
+              << n_levels << ", " << n);
     }
   }
   return cfg;
@@ -477,21 +545,25 @@ GasConfig read_gases(PyObject *gases) {
   while (PyDict_Next(gases, &pos, &key, &mode)) {
     EKAT_REQUIRE(PyUnicode_Check(key), "At least one gas name is not a string");
     const char *gas_name = PyUnicode_AsUTF8(key);
-    auto mass_mixing_ratios = read_box_or_column_field("gases", gases, gas_name);
+    auto mass_mixing_ratios =
+        read_box_or_column_field("gases", gases, gas_name);
     for (size_t k = 0; k < mass_mixing_ratios.size(); ++k) {
       EKAT_REQUIRE(mass_mixing_ratios[k] >= 0.0,
-          "Negative mass mixing ratio at level " << k << " for gas " << gas_name);
+                   "Negative mass mixing ratio at level " << k << " for gas "
+                                                          << gas_name);
     }
     cfg.mass_mixing_ratios[gas_name] = mass_mixing_ratios;
   }
   size_t n_levels = 0;
-  for (auto iter = cfg.mass_mixing_ratios.begin(); iter != cfg.mass_mixing_ratios.end(); ++iter) {
+  for (auto iter = cfg.mass_mixing_ratios.begin();
+       iter != cfg.mass_mixing_ratios.end(); ++iter) {
     size_t n = iter->second.size();
     if (n_levels == 0) {
       n_levels = n;
     } else {
       EKAT_REQUIRE(n == n_levels,
-          "found different numbers of vertical levels in gases: " << n_levels << ", " << n);
+                   "found different numbers of vertical levels in gases: "
+                       << n_levels << ", " << n);
     }
   }
   return cfg;
@@ -503,11 +575,14 @@ GasConfig read_gases(PyObject *gases) {
 
 std::vector<PyObject *> read_checks(PyObject *checks) {
   std::vector<PyObject *> check_functions;
-  EKAT_REQUIRE(PySequence_Check(checks), "checks must be a list of functions that accept a state");
+  EKAT_REQUIRE(PySequence_Check(checks),
+               "checks must be a list of functions that accept a state");
   Py_ssize_t num_checks = PySequence_Size(checks);
   for (Py_ssize_t i = 0; i < num_checks; ++i) {
     PyObject *check_i = PySequence_Fast_GET_ITEM(checks, i);
-    EKAT_REQUIRE(PyCallable_Check(check_i), "Item " << i << " in verification_checks is not a callable function");
+    EKAT_REQUIRE(
+        PyCallable_Check(check_i),
+        "Item " << i << " in verification_checks is not a callable function");
     check_functions.push_back(check_i);
   }
   return check_functions;
@@ -530,57 +605,47 @@ VerificationConfig read_verification(PyObject *verification) {
 
 // Python wrapper for configuration, passed to box and column functions.
 typedef struct {
-  PyObject_HEAD
-  Config *config;
+  PyObject_HEAD Config *config;
 } PyConfig;
 
 static PyTypeObject PyConfigType = {
-  PyVarObject_HEAD_INIT(NULL, 0)
-  "mamboxx.Config"   /* tp_name */
+    PyVarObject_HEAD_INIT(NULL, 0) "mamboxx.Config" /* tp_name */
 };
 
 void create_py_config_type() {
   PyConfigType.tp_new = PyType_GenericNew;
-  PyConfigType.tp_basicsize=sizeof(PyConfig);
-  //PyConfigType.tp_dealloc=(destructor) PyConfig_dealloc;
-  PyConfigType.tp_flags=Py_TPFLAGS_DEFAULT;
-  PyConfigType.tp_doc="Config";
+  PyConfigType.tp_basicsize = sizeof(PyConfig);
+  // PyConfigType.tp_dealloc=(destructor) PyConfig_dealloc;
+  PyConfigType.tp_flags = Py_TPFLAGS_DEFAULT;
+  PyConfigType.tp_doc = "Config";
 
   PyType_Ready(&PyConfigType);
   Py_INCREF(&PyConfigType);
 }
 
 PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
-  PyConfig *py_config = (PyConfig*)self;
-  Config   *config    = py_config->config;
+  PyConfig *py_config = (PyConfig *)self;
+  Config *config = py_config->config;
 
-  char     *name;
+  char *name;
   PyObject *parameter_sweep, *time, *control, *atmosphere, *aerosols, *gases,
-           *droplet_activation, *output, *verification;
+      *droplet_activation, *output, *verification;
 
-  static const char *keyword_list[] = {
-    "name",
-    "time",
-    "control",
-    "atmosphere",
-    "aerosols",
-    "gases",
-    "verification",
-    // optional sections follow
-    "parameter_sweep",
-    "output",
-    nullptr
-  };
-  if (!PyArg_ParseTupleAndKeywords(args, keywords, "sO!O!O!O!O!O!|O!O!",
+  static const char *keyword_list[] = {"name", "time", "control", "atmosphere",
+                                       "aerosols", "gases", "verification",
+                                       // optional sections follow
+                                       "parameter_sweep", "output", nullptr};
+  if (!PyArg_ParseTupleAndKeywords(
+          args, keywords, "sO!O!O!O!O!O!|O!O!",
 #if Python3_VERSION_MINOR < 13
-        (char**)keyword_list,
+          (char **)keyword_list,
 #else
-        keyword_list,
+          keyword_list,
 #endif
-        &name, &PyDict_Type, &time, &PyDict_Type, &control,
-        &PyDict_Type, &atmosphere, &PyDict_Type, &aerosols,
-        &PyDict_Type, &gases, &PyDict_Type, &verification,
-        &PyDict_Type, parameter_sweep, &PyDict_Type, &output))
+          &name, &PyDict_Type, &time, &PyDict_Type, &control, &PyDict_Type,
+          &atmosphere, &PyDict_Type, &aerosols, &PyDict_Type, &gases,
+          &PyDict_Type, &verification, &PyDict_Type, parameter_sweep,
+          &PyDict_Type, &output))
     return nullptr;
 
   // FIXME
@@ -603,36 +668,28 @@ PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
 }
 
 PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
-  PyConfig *py_config = (PyConfig*)self;
-  Config   *config    = py_config->config;
+  PyConfig *py_config = (PyConfig *)self;
+  Config *config = py_config->config;
 
-  char     *name;
+  char *name;
   PyObject *parameter_sweep, *time, *control, *atmosphere, *aerosols, *gases,
-           *output, *verification;
+      *output, *verification;
 
-  static const char *keyword_list[] = {
-    "name",
-    "time",
-    "control",
-    "atmosphere",
-    "aerosols",
-    "gases",
-    "verification",
-    // optional sections follow
-    "parameter_sweep",
-    "output",
-    nullptr
-  };
-  if (!PyArg_ParseTupleAndKeywords(args, keywords, "sO!O!O!O!O!O!|O!O!",
+  static const char *keyword_list[] = {"name", "time", "control", "atmosphere",
+                                       "aerosols", "gases", "verification",
+                                       // optional sections follow
+                                       "parameter_sweep", "output", nullptr};
+  if (!PyArg_ParseTupleAndKeywords(
+          args, keywords, "sO!O!O!O!O!O!|O!O!",
 #if Python3_VERSION_MINOR < 13
-        (char**)keyword_list,
+          (char **)keyword_list,
 #else
-        keyword_list,
+          keyword_list,
 #endif
-        &name, &PyDict_Type, &time, &PyDict_Type, &control,
-        &PyDict_Type, &atmosphere, &PyDict_Type, &aerosols,
-        &PyDict_Type, &gases, &PyDict_Type, &verification,
-        &PyDict_Type, parameter_sweep, &PyDict_Type, &output))
+          &name, &PyDict_Type, &time, &PyDict_Type, &control, &PyDict_Type,
+          &atmosphere, &PyDict_Type, &aerosols, &PyDict_Type, &gases,
+          &PyDict_Type, &verification, &PyDict_Type, parameter_sweep,
+          &PyDict_Type, &output))
     return nullptr;
 
   // FIXME
@@ -654,22 +711,20 @@ PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
 }
 
 PyMethodDef box_def = {
-  "box",
-  (PyCFunction)(void(*)(void))box,
-  METH_VARARGS | METH_KEYWORDS,
-  "box(...) - run a box model simulation",  // docstring (TODO: should be longer)
+    "box", (PyCFunction)(void (*)(void))box, METH_VARARGS | METH_KEYWORDS,
+    "box(...) - run a box model simulation", // docstring (TODO: should be
+                                             // longer)
 };
 
 PyMethodDef column_def = {
-  "column",
-  (PyCFunction)(void(*)(void))column,
-  METH_VARARGS | METH_KEYWORDS,
-  "column(...) - run a single-column simulation",  // docstring (TODO: should be longer)
+    "column", (PyCFunction)(void (*)(void))column, METH_VARARGS | METH_KEYWORDS,
+    "column(...) - run a single-column simulation", // docstring (TODO: should
+                                                    // be longer)
 };
 
-// Registers Python functions and objects as global objects, returning a dictionary of these
-// globals.
-PyObject* register_python_globals(Config &config) {
+// Registers Python functions and objects as global objects, returning a
+// dictionary of these globals.
+PyObject *register_python_globals(Config &config) {
   if (!Py_IsInitialized()) {
     Py_Initialize();
     EKAT_REQUIRE(Py_IsInitialized(), "failed to initialize Python interpreter");
@@ -680,15 +735,16 @@ PyObject* register_python_globals(Config &config) {
 
   // convenient physical constants
   PyObject *constants = PyDict_New();
-  PyDict_SetItemString(constants, "gas_constant", PyFloat_FromDouble(8.314563841815325));
+  PyDict_SetItemString(constants, "gas_constant",
+                       PyFloat_FromDouble(8.314563841815325));
   PyDict_SetItemString(globals, "constants", constants);
   Py_DECREF(constants);
 
   // Create a Python representation of the config so we can pass it in.
   create_py_config_type();
-  PyObject *py_config      = PyObject_CallNoArgs((PyObject*)&PyConfigType);
-  PyConfig *py_config_guts = (PyConfig*)py_config;
-  py_config_guts->config   = &config;
+  PyObject *py_config = PyObject_CallNoArgs((PyObject *)&PyConfigType);
+  PyConfig *py_config_guts = (PyConfig *)py_config;
+  py_config_guts->config = &config;
 
   if (mam4::nlev == 1) {
     // box model function
@@ -709,7 +765,8 @@ PyObject* register_python_globals(Config &config) {
 // Construction of an aerosol state for use in verification checks
 //-----------------------------------------------------------------
 
-PyObject *create_python_column(mam4::ColumnView device_view, HostColumnView host_view) {
+PyObject *create_python_column(mam4::ColumnView device_view,
+                               HostColumnView host_view) {
   PyObject *py_col = PyList_New(mam4::nlev);
   Kokkos::deep_copy(host_view, device_view);
   for (auto i = 0; i < mam4::nlev; ++i) {
@@ -718,26 +775,28 @@ PyObject *create_python_column(mam4::ColumnView device_view, HostColumnView host
   return py_col;
 }
 
-PyObject *create_python_atmosphere(const mam4::Atmosphere &atmosphere, HostColumnView host_view) {
+PyObject *create_python_atmosphere(const mam4::Atmosphere &atmosphere,
+                                   HostColumnView host_view) {
   PyObject *py_atm = _PyObject_New(&PyBaseObject_Type);
   return py_atm;
 }
 
-PyObject *create_python_mode(const mam4::Prognostics &prognostics, mam4::ModeIndex mode_index,
+PyObject *create_python_mode(const mam4::Prognostics &prognostics,
+                             mam4::ModeIndex mode_index,
                              HostColumnView host_view) {
   PyObject *py_mode = _PyObject_New(&PyBaseObject_Type);
   int m = int(mode_index);
   switch (mode_index) {
-    case mam4::ModeIndex::Accumulation:
-      break;
-    case mam4::ModeIndex::Aitken:
-      break;
-    case mam4::ModeIndex::Coarse:
-      break;
-    case mam4::ModeIndex::PrimaryCarbon:
-      break;
-    default:
-      EKAT_REQUIRE(false, "Invalid aerosol mode index: " << m);
+  case mam4::ModeIndex::Accumulation:
+    break;
+  case mam4::ModeIndex::Aitken:
+    break;
+  case mam4::ModeIndex::Coarse:
+    break;
+  case mam4::ModeIndex::PrimaryCarbon:
+    break;
+  default:
+    EKAT_REQUIRE(false, "Invalid aerosol mode index: " << m);
   };
   PyObject *py_interstitial = _PyObject_New(&PyBaseObject_Type);
   PyObject *py_n_i = create_python_column(prognostics.n_mode_i[m], host_view);
@@ -745,7 +804,8 @@ PyObject *create_python_mode(const mam4::Prognostics &prognostics, mam4::ModeInd
   int num_species = mam4::AeroConfig::nspec_amode(m);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
-    PyObject *py_q_i = create_python_column(prognostics.q_aero_i[m][s], host_view);
+    PyObject *py_q_i =
+        create_python_column(prognostics.q_aero_i[m][s], host_view);
     std::string species_name = mam4::aero_id_str(a_id).c_str();
     PyObject_SetAttrString(py_interstitial, species_name.c_str(), py_q_i);
   }
@@ -756,7 +816,8 @@ PyObject *create_python_mode(const mam4::Prognostics &prognostics, mam4::ModeInd
   PyObject_SetAttrString(py_cloudborne, "number_density", py_n_c);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
-    PyObject *py_q_i = create_python_column(prognostics.q_aero_c[m][s], host_view);
+    PyObject *py_q_i =
+        create_python_column(prognostics.q_aero_c[m][s], host_view);
     std::string species_name = mam4::aero_id_str(a_id).c_str();
     PyObject_SetAttrString(py_cloudborne, species_name.c_str(), py_q_i);
   }
@@ -765,12 +826,13 @@ PyObject *create_python_mode(const mam4::Prognostics &prognostics, mam4::ModeInd
   return py_mode;
 }
 
-PyObject *create_python_gases(const mam4::Prognostics &prognostics, HostColumnView host_view) {
+PyObject *create_python_gases(const mam4::Prognostics &prognostics,
+                              HostColumnView host_view) {
   PyObject *py_gases = _PyObject_New(&PyBaseObject_Type);
   constexpr Py_ssize_t num_gases = mam4::AeroConfig::num_gas_ids();
   for (Py_ssize_t g = 0; g < num_gases; ++g) {
     static std::string gas_names[num_gases] = {
-      "o3", "h2o2", "h2so4", "so2", "dms", "soag", // FIXME: ... right???
+        "o3", "h2o2", "h2so4", "so2", "dms", "soag", // FIXME: ... right???
     };
     PyObject *py_gas = create_python_column(prognostics.q_gas[g], host_view);
     PyObject_SetAttrString(py_gases, gas_names[g].c_str(), py_gas);
@@ -778,24 +840,31 @@ PyObject *create_python_gases(const mam4::Prognostics &prognostics, HostColumnVi
   return py_gases;
 }
 
-PyObject *create_python_prognostics(const mam4::Prognostics &prognostics, HostColumnView host_view) {
+PyObject *create_python_prognostics(const mam4::Prognostics &prognostics,
+                                    HostColumnView host_view) {
   PyObject *py_progs = _PyObject_New(&PyBaseObject_Type);
   constexpr Py_ssize_t num_modes = mam4::AeroConfig::num_modes();
   PyObject *modes = _PyObject_New(&PyBaseObject_Type);
   for (Py_ssize_t m = 0; m < num_modes; ++m) {
     static std::string mode_names[num_modes] = {
-      "accumulation", "aitken", "coarse", "primary carbon",
+        "accumulation",
+        "aitken",
+        "coarse",
+        "primary carbon",
     };
     auto mode_index = (mam4::ModeIndex)m;
-    PyObject_SetAttrString(modes, mode_names[m].c_str(),
-                           create_python_mode(prognostics, mode_index, host_view));
+    PyObject_SetAttrString(
+        modes, mode_names[m].c_str(),
+        create_python_mode(prognostics, mode_index, host_view));
   }
   PyObject_SetAttrString(py_progs, "modes", modes);
-  PyObject_SetAttrString(py_progs, "gases", create_python_gases(prognostics, host_view));
+  PyObject_SetAttrString(py_progs, "gases",
+                         create_python_gases(prognostics, host_view));
   return py_progs;
 }
 
-PyObject *create_python_diagnostics(const mam4::Diagnostics &diagnostics, HostColumnView host_view) {
+PyObject *create_python_diagnostics(const mam4::Diagnostics &diagnostics,
+                                    HostColumnView host_view) {
   PyObject *py_diags = _PyObject_New(&PyBaseObject_Type);
   return py_diags;
 }
@@ -803,9 +872,14 @@ PyObject *create_python_diagnostics(const mam4::Diagnostics &diagnostics, HostCo
 PyObject *create_python_state(const State &state) {
   auto host_view = create_host_column_view(mam4::nlev);
   PyObject *py_state = _PyObject_New(&PyBaseObject_Type);
-  PyObject_SetAttrString(py_state, "atmosphere", create_python_atmosphere(state.atmosphere, host_view));
-  PyObject_SetAttrString(py_state, "prognostics", create_python_prognostics(state.prognostics, host_view));
-  PyObject_SetAttrString(py_state, "diagnostics", create_python_diagnostics(state.diagnostics, host_view));
+  PyObject_SetAttrString(py_state, "atmosphere",
+                         create_python_atmosphere(state.atmosphere, host_view));
+  PyObject_SetAttrString(
+      py_state, "prognostics",
+      create_python_prognostics(state.prognostics, host_view));
+  PyObject_SetAttrString(
+      py_state, "diagnostics",
+      create_python_diagnostics(state.diagnostics, host_view));
   return py_state;
 }
 
@@ -818,13 +892,15 @@ PyObject *create_python_state(const State &state) {
 Config read_config(const std::string &filename) {
   Config config = {};
 
-  EKAT_REQUIRE(not Py_IsInitialized(), "Python interpreter already initialized for some reason!");
+  EKAT_REQUIRE(not Py_IsInitialized(),
+               "Python interpreter already initialized for some reason!");
   auto *globals = register_python_globals(config);
 
   FILE *f = std::fopen(filename.c_str(), "r");
   PyObject *locals = PyDict_New();
   int close_file = 1;
-  PyObject *result = PyRun_FileEx(f, filename.c_str(), Py_file_input, globals, locals, close_file);
+  PyObject *result = PyRun_FileEx(f, filename.c_str(), Py_file_input, globals,
+                                  locals, close_file);
   if (result == nullptr) {
     PyErr_Print();
     EKAT_REQUIRE(false, "An error occurred while reading input.");
@@ -839,13 +915,13 @@ Config read_config(const std::string &filename) {
 
 bool run_verification_checks(const Config &config, const State &state) {
   PyObject *py_state = create_python_state(state);
-  for (auto check: config.verification.checks) {
+  for (auto check : config.verification.checks) {
     PyObject *result = PyObject_Call(check, py_state, NULL);
     EKAT_REQUIRE(PyBool_Check(result),
-        "verification check functions must all return True or False");
+                 "verification check functions must all return True or False");
     if (result != Py_True) {
       fprintf(stderr, "Verification check %s FAILED.",
-          PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));
+              PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));
       Py_DECREF(result);
       return false;
     }
@@ -855,4 +931,4 @@ bool run_verification_checks(const Config &config, const State &state) {
   return true;
 }
 
-}
+} // namespace mamboxx
