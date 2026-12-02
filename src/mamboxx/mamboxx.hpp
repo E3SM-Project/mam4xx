@@ -19,7 +19,18 @@
 
 namespace mamboxx {
 
-using Real = mam4::Real;
+using Real              = mam4::Real;
+using View1D            = mam4::DeviceType::view_1d<Real>;
+using View2D            = mam4::DeviceType::view_2d<Real>;
+using View3D            = mam4::DeviceType::view_3d<Real>;
+using ThreadTeam        = mam4::ThreadTeam;
+using TeamPolicyFactory = ekat::TeamPolicyFactory<ekat::KokkosTypes<ekat::DefaultDevice>::ExeSpace>;
+
+// More descriptive view type aliases
+using ConstituentsView            = View2D; // [nlev][gas_pcnst] NOTE: sometimes reversed
+using FixedSpeciesView            = View2D; // [nlev][nfs]
+using SingleLevelConstituentsView = View1D; // [gas_pcnst]
+using PhotolysisRatesView         = View2D; // [nlev][mam4::mo_photo::phtcnt]
 
 const std::map<std::string, mam4::ModeIndex> mode_indices_for_names = {
   {"accumulation", mam4::ModeIndex::Accumulation},

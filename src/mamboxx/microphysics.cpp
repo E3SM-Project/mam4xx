@@ -1,3 +1,4 @@
+#include "mamboxx.hpp"
 #include "microphysics.hpp"
 
 #include <mam4xx/gas_chem_mechanism.hpp>
@@ -12,12 +13,21 @@ namespace mam4::microphysics {
 Microphysics::Microphysics(const Config &config): config_(config) {
   WorkArrays work_arrays = {};
 
-  {
+  for (size_t i = 0; i < WorkArrays::num_columns; ++i)
+    work_arrays.columns[i] = mamboxx::create_column_view(mam4::nlev);
+  for (size_t i = 0; i < WorkArrays::num_managed_columns; ++i)
+    work_arrays.managed_columns[i] = View1D("managed column (get rid of!)", mam4::nlev);
+  for (size_t i = 0; i < WorkArrays::num_constituents; ++i)
+    work_arrays.constituents[i] = View2D("gas constituents", mam4::nlev, mam4::gas_chemistry::gas_pcnst);
+  for (size_t i = 0; i < WorkArrays::num_fixed_species; ++i)
+    work_arrays.fixed_species[i] = View2D("fixed species", mam4::nlev, mam4::gas_chemistry::nfs);
+  work_arrays.photolysis_rates = View2D("photolysis rates", mam4::nlev, mam4::mo_photo::phtcnt);
+
+  if (config_.sethet.enable) {
     const int sethet_work_len = mam4::mo_sethet::get_work_len_sethet();
     work_arrays.sethet = View1D("sethet work array", sethet_work_len);
   }
 
-  // FIXME: initialize work arrays here!
   set_work_arrays(work_arrays, true);
 }
 
@@ -57,7 +67,8 @@ void Microphysics::step(const mam4::Atmosphere &atmosphere,
   //compute_o3_column_density(atmosphere, dt);
   if constexpr (mam4::nlev > 1) {
     //photo_table(state, dt);
-    sethet(atmosphere, location, external_conditions, dt);
+    if (config_.sethet.enable)
+      sethet(atmosphere, location, external_conditions, dt);
   }
   drydep_xactive(atmosphere, location, external_conditions);
   gas_phase_chemistry(atmosphere, external_conditions, dt);
@@ -81,6 +92,10 @@ void Microphysics::set_work_arrays(const WorkArrays &work_arrays, bool assume_ow
   work_.dqdt_aqso4   = work_arrays.constituents[8];
   work_.dqdt_aqh2so4 = work_arrays.constituents[9];
 
+  // FIXME: get rid of these managed views!
+  for (int i = 0; i < mam4::mo_setinv::num_tracer_cnst; ++i)
+    work_.setinv.cnst_offline[i] = work_arrays.managed_columns[i];
+
   work_.invariants = work_arrays.fixed_species[0];
 
   work_.owned = assume_ownership;
@@ -98,8 +113,8 @@ void Microphysics::set_external_forcing(const ColumnView &external_forcing) {
 
 void Microphysics::set_invariants(const mam4::Atmosphere &atmosphere) {
   auto policy = TeamPolicyFactory::get_default_team_policy(1, mam4::nlev);
-  View1D cnst_offline[mam4::mo_setinv::num_tracer_cnst];
   auto invariants = work_.invariants;
+  auto cnst_offline = work_.setinv.cnst_offline;
   // FIXME: populate offline constituents 
   Kokkos::parallel_for("mam4::Microphysics::set_invariants", policy, KOKKOS_LAMBDA(const ThreadTeam &team) {
     mam4::mo_setinv::setinv(team,                              // in

@@ -37,6 +37,12 @@ struct Processes {
   std::unique_ptr<DropMixNuc>   dropmixnuc;
 };
 
+// FIXME: probably needs a better name
+enum class AerosolCategory {
+  Interstitial,
+  Cloudborne,
+};
+
 template <typename T>
 std::vector<std::string>
 gather_names_from_mapped_ids(const std::map<std::string, T> &indices_for_names) {
@@ -70,17 +76,31 @@ void copy_view_to_vector(mam4::ColumnView device_view, std::vector<Real> &vec, H
   }
 }
 
-void copy_mixing_ratios_to_device(State& state, int m, const std::string &mode_name,
+void copy_mixing_ratios_to_device(State& state, int m, AerosolCategory category,
+                                  const std::string &mode_name,
                                   const AerosolMixingRatiosConfig &mixing_ratios, HostColumnView host_view) {
   auto aero_species_names = gather_names_from_mapped_ids(aero_ids_for_names);
-  copy_vector_to_view(state.prognostics.n_mode_i[m], mixing_ratios.number_mixing_ratio, host_view);
+  if (category == AerosolCategory::Interstitial) 
+    copy_vector_to_view(state.prognostics.n_mode_i[m], mixing_ratios.number_mixing_ratio, host_view);
+  else // category == AerosolCategory::Cloudborne
+    copy_vector_to_view(state.prognostics.n_mode_c[m], mixing_ratios.number_mixing_ratio, host_view);
   for (int s = 0; s < 7; ++s) {
     auto aero_id = mam4::mode_aero_species(m, s);
     auto aero_name = aero_species_names[int(aero_id)];
     auto s_iter = mixing_ratios.mass_mixing_ratios.find(aero_name);
-    EKAT_REQUIRE(s_iter != mixing_ratios.mass_mixing_ratios.end(),
-        "Missing aerosol species in mode " << mode_name << ": " << aero_name);
-    copy_vector_to_view(state.prognostics.q_aero_i[m][s], s_iter->second, host_view);
+    if (s_iter != mixing_ratios.mass_mixing_ratios.end()) {
+      // The mixing ratio was specified in input.
+      if (category == AerosolCategory::Interstitial) 
+        copy_vector_to_view(state.prognostics.q_aero_i[m][s], s_iter->second, host_view);
+      else // category == AerosolCategory::Cloudborne
+        copy_vector_to_view(state.prognostics.q_aero_c[m][s], s_iter->second, host_view);
+    } else {
+      // The mixing ratio is zero.
+      if (category == AerosolCategory::Interstitial) 
+        Kokkos::deep_copy(state.prognostics.q_aero_i[m][s], 0);
+      else // category == AerosolCategory::Cloudborne
+        Kokkos::deep_copy(state.prognostics.q_aero_c[m][s], 0);
+    }
     // FIXME: what about cloudborne aerosols?
   }
 }
@@ -140,8 +160,10 @@ std::tuple<Processes, State> initialize(const Config &config) {
     auto m_iter = config.aerosols.modes.find(mode_names[m]);
     EKAT_REQUIRE(m_iter != config.aerosols.modes.end(),
         "Missing aerosol mode: " << mode_names[m]);
-    copy_mixing_ratios_to_device(state, m, mode_names[m], m_iter->second.interstitial, host_view);
-    copy_mixing_ratios_to_device(state, m, mode_names[m], m_iter->second.cloudborne, host_view);
+    copy_mixing_ratios_to_device(state, m, AerosolCategory::Interstitial, mode_names[m],
+                                 m_iter->second.interstitial, host_view);
+    copy_mixing_ratios_to_device(state, m, AerosolCategory::Cloudborne, mode_names[m],
+                                 m_iter->second.cloudborne, host_view);
     for (int g = 0; g < int(mam4::GasId::NumSpecies); ++g) {
       auto gas_name = gas_species_names[g];
       auto g_iter = config.gases.mass_mixing_ratios.find(gas_name);
