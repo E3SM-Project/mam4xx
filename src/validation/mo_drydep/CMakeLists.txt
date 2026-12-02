@@ -22,7 +22,7 @@ add_executable(mo_drydep_driver
                find_season_index.cpp
                )
 
-target_link_libraries(mo_drydep_driver skywalker;validation)
+target_link_libraries(mo_drydep_driver validation)
 
 # Copy some Python scripts from mam_x_validation to our binary directory.
 foreach(script

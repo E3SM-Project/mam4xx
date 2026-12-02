@@ -13,7 +13,7 @@ add_executable(setext_driver
                extfrc_set.cpp
                )
 
-target_link_libraries(setext_driver skywalker;validation)
+target_link_libraries(setext_driver validation)
 
 # Copy some Python scripts from mam_x_validation to our binary directory.
 foreach(script

@@ -22,7 +22,7 @@ add_executable(amicphys_subareas_driver
                setup_subareas.cpp
 )
 
-target_link_libraries(amicphys_subareas_driver skywalker;validation)
+target_link_libraries(amicphys_subareas_driver validation)
 
 # Copy some Python scripts from mam_x_validation to our binary directory.
 foreach(script
