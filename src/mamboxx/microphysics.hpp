@@ -10,6 +10,7 @@
 #include <mam4xx/mam4_constants.hpp>
 #include <mam4xx/mam4_types.hpp>
 #include <mam4xx/mo_drydep.hpp>
+#include <mam4xx/mo_setinv.hpp>
 #include <mam4xx/mo_setsox.hpp>
 
 #include <ekat_team_policy_utils.hpp>
@@ -22,7 +23,6 @@ using View2D            = mam4::DeviceType::view_2d<Real>;
 using View3D            = mam4::DeviceType::view_3d<Real>;
 using ThreadTeam        = mam4::ThreadTeam;
 using TeamPolicyFactory = ekat::TeamPolicyFactory<ekat::KokkosTypes<ekat::DefaultDevice>::ExeSpace>;
-
 
 // Aerosol microphysics makes use of several views with specific dimensions. These type aliases
 // give a hint about what a particular view contains (and how it's indexed).
@@ -80,6 +80,10 @@ struct SetSoxConfig {
   bool enable;
 };
 
+struct SetHetConfig {
+  bool enable;
+};
+
 // Config represents a complete aerosol microphysics configuration, and is bound to a specific
 // Microphysics instance.
 struct Config {
@@ -93,6 +97,7 @@ struct Config {
   GasChemistryConfig       gas_chemistry;
   NucleationConfig         nucleation;
   RenameConfig             rename;
+  SetHetConfig             sethet;
   SetSoxConfig             setsox;
 };
 
@@ -143,12 +148,19 @@ struct ExternalConditions {
 // used as needed by Microphysics but ownership is not transferred. This allows Microphysics to
 // share memory with other processes.
 struct WorkArrays {
+  static constexpr int num_columns = 16;
+  static constexpr int num_managed_columns = mam4::mo_setinv::num_tracer_cnst; // FIXME: should be reduced to 0
+  static constexpr int num_constituents = 16;
+  static constexpr int num_fixed_species = 1;
+
   // single-column variable work arrays [nlev]
-  std::array<ColumnView, 8> columns;
+  std::array<ColumnView, num_columns> columns;
+  // FIXME: these managed "column" arrays should be made unmanaged.
+  std::array<View1D, num_managed_columns> managed_columns;
   // constituent work arrays [nlev, gas_pcnst]
-  std::array<View2D, 3> constituents;
+  std::array<View2D, num_constituents> constituents;
   // fixed-species work arrays [nlev, nfs]
-  std::array<View2D, 1> fixed_species;
+  std::array<View2D, num_fixed_species> fixed_species;
   // photolysis rates [nlev, mam4::mo_photo::phtcnt]
   PhotolysisRatesView photolysis_rates;
   // sethet work array (size determined using sethet functions)
@@ -205,6 +217,10 @@ private:
     FixedSpeciesView invariants; // chemical invariants
 
     PhotolysisRatesView photolysis_rates;
+
+    struct {
+      View1D cnst_offline[mam4::mo_setinv::num_tracer_cnst];
+    } setinv;
 
     View1D sethet; // sethet parameterization work array
 

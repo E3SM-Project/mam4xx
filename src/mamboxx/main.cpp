@@ -45,10 +45,14 @@ int main(int argc, char *argv[]) {
     exit(0);
   }
 
+  Kokkos::initialize(argc, argv);
+
   auto config = mamboxx::read_config(args.filename);
   auto result = mamboxx::run(config);
 
   // TODO: show results!
+
+  Kokkos::finalize();
 
   return 0;
 }
