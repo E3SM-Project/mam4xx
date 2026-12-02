@@ -68,9 +68,7 @@ public:
 // column pools, organized by column resolution
 std::map<size_t, std::unique_ptr<ColumnPool>> pools_{};
 
-void destroy_pools() {
-  pools_.clear();
-}
+void destroy_pools() { pools_.clear(); }
 
 } // anonymous namespace
 
@@ -93,4 +91,4 @@ HostColumnView create_host_column_view(int num_levels) {
   return HostColumnView("host view", num_levels);
 }
 
-}
+} // namespace mamboxx

@@ -14,12 +14,13 @@
 
 namespace mam4::aerosol_cloud_interaction {
 
-using Real              = mam4::Real;
-using View1D            = mam4::DeviceType::view_1d<Real>;
-using View2D            = mam4::DeviceType::view_2d<Real>;
-using View3D            = mam4::DeviceType::view_3d<Real>;
-using ThreadTeam        = mam4::ThreadTeam;
-using TeamPolicyFactory = ekat::TeamPolicyFactory<ekat::KokkosTypes<ekat::DefaultDevice>::ExeSpace>;
+using Real = mam4::Real;
+using View1D = mam4::DeviceType::view_1d<Real>;
+using View2D = mam4::DeviceType::view_2d<Real>;
+using View3D = mam4::DeviceType::view_3d<Real>;
+using ThreadTeam = mam4::ThreadTeam;
+using TeamPolicyFactory =
+    ekat::TeamPolicyFactory<ekat::KokkosTypes<ekat::DefaultDevice>::ExeSpace>;
 
 //------------------------------------------
 // Aerosol-Cloud Interaction  configuration
@@ -30,7 +31,7 @@ enum class CriticalRelation {
 };
 
 struct DropletActivationConfig {
-  bool             enable;
+  bool enable;
   CriticalRelation critical_relation;
 };
 
@@ -46,14 +47,14 @@ struct IceNucleationConfig {
 
 struct DropMixNucConfig {
   DropletActivationConfig droplet_activation;
-  IceNucleationConfig     ice_nucleation;
+  IceNucleationConfig ice_nucleation;
 };
 
 struct Config {
   // NOTE: In the greatness of time, we'd like things organized this way...
-  //DropletActivationConfig     droplet_activation;
-  //HeterogeneousFreezingConfig heterogeneous_freezing;
-  //IceNucleationConfig         ice_nucleation;
+  // DropletActivationConfig     droplet_activation;
+  // HeterogeneousFreezingConfig heterogeneous_freezing;
+  // IceNucleationConfig         ice_nucleation;
 
   // NOTE: ... for now, we articulate things in terms of dropmixnuc
   DropMixNucConfig dropmixnuc;
@@ -63,9 +64,9 @@ struct Config {
 // Work arrays
 //-------------
 
-// WorkArrays collects all the work arrays used by the DropMixNuc class. These work arrays are
-// used as needed by DropMixNuc but ownership is not transferred. This allows DropMixNuc to
-// share memory with other processes.
+// WorkArrays collects all the work arrays used by the DropMixNuc class. These
+// work arrays are used as needed by DropMixNuc but ownership is not
+// transferred. This allows DropMixNuc to share memory with other processes.
 struct WorkArrays {
   // single-column variable work arrays [nlev]
   std::array<ColumnView, 8> columns;
@@ -75,8 +76,8 @@ struct WorkArrays {
   std::array<View2D, 1> fixed_species;
 };
 
-// DropMixNuc advances the prognostic aerosol state in place by subjecting it to various
-// aerosol microphysics processes (determined by the configuration).
+// DropMixNuc advances the prognostic aerosol state in place by subjecting it to
+// various aerosol microphysics processes (determined by the configuration).
 class DropMixNuc final {
 public:
   // Creates a DropMixNuc instance with internally-managed work arrays.
@@ -87,18 +88,18 @@ public:
 
   // No casual creating, copying, or moving.
   DropMixNuc() = delete;
-  DropMixNuc(const DropMixNuc&) = delete;
-  DropMixNuc(const DropMixNuc&&) = delete;
+  DropMixNuc(const DropMixNuc &) = delete;
+  DropMixNuc(const DropMixNuc &&) = delete;
 
-  // Runs configured aerosol microphysics processes over a single timestep, updating the given set
-  // of (single column) prognostics under the given prevailing atmosphere conditions.
-  void step(const mam4::Atmosphere &atmosphere,
-            mam4::Prognostics &prognostics,
+  // Runs configured aerosol microphysics processes over a single timestep,
+  // updating the given set of (single column) prognostics under the given
+  // prevailing atmosphere conditions.
+  void step(const mam4::Atmosphere &atmosphere, mam4::Prognostics &prognostics,
             Real dt);
 
 private:
   DropMixNucConfig config_;
-  struct { // work arrays
+  struct {      // work arrays
     bool owned; // true iff the zero-argument DropMixNuc constructor was used
   } work_;
 
