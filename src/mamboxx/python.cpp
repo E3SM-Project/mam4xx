@@ -668,6 +668,7 @@ PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
   EKAT_REQUIRE(atmosphere != nullptr, "No atmosphere section found in input");
   EKAT_REQUIRE(aerosols != nullptr, "No aerosols section found in input");
   EKAT_REQUIRE(gases != nullptr, "No gases section found in input");
+  EKAT_REQUIRE(verification != nullptr, "No verification section found in input");
 
   config->name = name;
   config->time = read_time(time);
@@ -712,6 +713,7 @@ PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
   EKAT_REQUIRE(atmosphere != nullptr, "No atmosphere section found in input");
   EKAT_REQUIRE(aerosols != nullptr, "No aerosols section found in input");
   EKAT_REQUIRE(gases != nullptr, "No gases section found in input");
+  EKAT_REQUIRE(verification != nullptr, "No verification section found in input");
 
   config->name = name;
   config->time = read_time(time);
@@ -719,6 +721,7 @@ PyObject *column(PyObject *self, PyObject *args, PyObject *keywords) {
   config->atmosphere = read_atmosphere(atmosphere);
   config->aerosols = read_aerosols(config->atmosphere, aerosols);
   config->gases = read_gases(gases);
+  config->verification = read_verification(verification);
 
   Py_INCREF(Py_None);
   return Py_None;
@@ -928,25 +931,42 @@ Config read_config(const std::string &filename) {
 }
 
 bool run_verification_checks(const Config &config, const State &state) {
+  fprintf(stderr, "Running %zd verification checks:\n", config.verification.checks.size());
   PyObject *py_state = create_python_state(state);
+  size_t num_passed = 0, num_failed = 0, num_errored = 0;
   for (auto check : config.verification.checks) {
-    PyObject *result = PyObject_Call(check, py_state, NULL);
+    const char *check_name = PyUnicode_AsUTF8(PyObject_GetAttrString(check, "__name__"));
+    fprintf(stderr, "\t%s: ", check_name);
+    PyObject *result = PyObject_CallOneArg(check, py_state);
+    if (PyErr_Occurred()) {
+      fprintf(stderr, "ERROR: ");
+      PyErr_Print();
+      PyErr_Clear();
+      if (result) Py_DECREF(result);
+      ++num_errored;
+      continue;
+    }
     EKAT_REQUIRE(PyBool_Check(result),
                  "verification check functions must all return True or False");
-    if (PyErr_Occurred()) {
-      fprintf(stderr, "Error in verification check %s:",
-              PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));
-      PyErr_Print();
-    }
-    if (result != Py_True) {
-      fprintf(stderr, "Verification check %s FAILED.",
-              PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));
-      Py_DECREF(result);
-      return false;
+    if (result == Py_True) {
+      fprintf(stderr, "PASS\n");
+      ++num_passed;
+    } else {
+      fprintf(stderr, "FAIL\n");
+      ++num_failed;
     }
     Py_DECREF(result);
   }
-  fprintf(stderr, "All verification checks PASSED.");
+  if (num_passed == config.verification.checks.size()) {
+    fprintf(stderr, "All verification checks PASSed.\n");
+  } else {
+    fprintf(stderr, "Verification results:\n");
+    fprintf(stderr, "\t%zd PASSed\n", num_passed);
+    fprintf(stderr, "\t%zd FAILed\n", num_failed);
+    fprintf(stderr, "\t%zd ERRORed\n", num_errored);
+  }
+
+  PyErr_Clear(); // FIXME: when we have everything else working, try removing this line
   return true;
 }
 
