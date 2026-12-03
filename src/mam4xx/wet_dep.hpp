@@ -2023,7 +2023,8 @@ void aero_model_wetdep(
   wetdep::zero_values(team, aerdepwetis, pcnst);
   wetdep::zero_values(team, aerdepwetcw, pcnst);
   wetdep::zero_values(team, aerdepwetis_convproc, pcnst);
-  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, mam4::nlev), [&](int kk) {
+  const int local_lev = mam4::nlev;
+  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, local_lev), [&](int kk) {
     for (int icnst = 0; icnst < pcnst; ++icnst) {
       conv_transport_tend(icnst, kk) = 0.0;
       conv_incloud_wetdep_tend(icnst, kk) = 0.0;
