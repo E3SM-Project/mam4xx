@@ -1,8 +1,8 @@
 #ifndef MAM4XX_MO_PHOTO_HPP
 #define MAM4XX_MO_PHOTO_HPP
 
+#include "mam4_constants.hpp"
 #include "mam4_math.hpp"
-#include "mam4_types.hpp"
 #include "utils.hpp"
 #include <ekat_subview_utils.hpp>
 

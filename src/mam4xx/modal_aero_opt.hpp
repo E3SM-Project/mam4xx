@@ -6,7 +6,6 @@
 #include "aero_config.hpp"
 #include "mam4_math.hpp"
 #include "modal_aero_calcsize.hpp"
-#include "ndrop.hpp"
 #include "water_uptake.hpp"
 
 namespace mam4 {

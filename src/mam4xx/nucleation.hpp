@@ -10,6 +10,7 @@
 #include "aero_modes.hpp"
 #include "atmosphere.hpp"
 #include "conversions.hpp"
+#include "gas_species.hpp"
 #include "mam4_math.hpp"
 #include "mam4_types.hpp"
 #include "merikanto2007.hpp"
@@ -1238,13 +1239,16 @@ public:
     // [J/K/mol]
     static constexpr Real rgas = boltzmann * avogadro;
 
+    /* NOTE: dp_lo_mode and dp_hi_mode are passed as Reals, so this is a
+     * NOTE: tautological check!
     // This is assumed for our purposes, but throw an error message if
     // incorrect, for safety's sake
     EKAT_KERNEL_ASSERT_MSG(
-        sizeof(dp_lo_mode) / sizeof(Real) == nsize &&
-            sizeof(dp_hi_mode) / sizeof(Real) == nsize && nsize == 1,
+        sizeof(dp_lo_mode) / sizeof(Real) == 1 &&
+            sizeof(dp_hi_mode) / sizeof(Real) == 1,
         "ERROR: mam4xx::Nucleation is only configured for "
         "extent(dp_lo_mode) == extent(dp_lo_mode) == nsize == 1\n");
+    */
 
     Real rh_in;
 

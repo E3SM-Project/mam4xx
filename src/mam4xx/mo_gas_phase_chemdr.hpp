@@ -1,19 +1,10 @@
 #ifndef MAM4XX_MICROPHYSICS_GAS_PHASE_CHEM_DR_HPP
 #define MAM4XX_MICROPHYSICS_GAS_PHASE_CHEM_DR_HPP
 
-#include "aero_model.hpp"
 #include "compute_o3_column_density.hpp"
-#include "diagnostic_arrays.hpp"
-#include "gas_phase_chemistry.hpp"
-#include "lin_strat_chem.hpp"
-#include "mam4_amicphys.hpp"
-#include "mo_drydep.hpp"
 #include "mo_photo.hpp"
 #include "mo_setext.hpp"
-#include "mo_sethet.hpp"
 #include "mo_setinv.hpp"
-#include "mo_setsox.hpp"
-#include "seq_drydep.hpp"
 
 namespace mam4 {
 

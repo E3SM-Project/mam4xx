@@ -1,8 +1,9 @@
-#ifndef MAM4XX_MICROPHYSICS_HPP
-#define MAM4XX_MICROPHYSICS_HPP
+#ifndef MAM4XX_COMPUTE_O3_COLUMN_DENSITY_HPP
+#define MAM4XX_COMPUTE_O3_COLUMN_DENSITY_HPP
 
 #include "conversions.hpp"
-#include "mo_photo.hpp"
+#include "gas_chem_mechanism.hpp"
+#include "mam4_types.hpp"
 
 namespace mam4 {
 

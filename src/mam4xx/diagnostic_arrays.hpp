@@ -1,6 +1,8 @@
 #ifndef MAM4XX_DIAGNOSTIC_ARRAYS_HPP
 #define MAM4XX_DIAGNOSTIC_ARRAYS_HPP
 
+#include "mam4_types.hpp"
+
 namespace mam4 {
 struct MicrophysDiagnosticArrays {
   using View2D = DeviceType::view_2d<Real>;

@@ -9,11 +9,9 @@
 #include "aero_config.hpp"
 #include "aero_model.hpp"
 #include "aero_modes.hpp"
-#include "atmosphere.hpp"
 #include "mam4_math.hpp"
 #include "ndrop.hpp"
 #include "utils.hpp"
-#include "wv_sat_methods.hpp"
 
 namespace mam4 {
 
