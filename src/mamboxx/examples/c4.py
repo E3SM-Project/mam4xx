@@ -32,9 +32,9 @@ def mixing_ratios_remain_uniform(state):
            np.all(modes.accumulation.mom == modes.accumulation.mom[0])
 
 
-#------------------------
-# Colun model invocation
-#------------------------
+#-------------------------
+# Column model invocation
+#-------------------------
 
 column(name = 'C4_uniform_state_without_mixing',
     # time-stepping

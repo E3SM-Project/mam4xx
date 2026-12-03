@@ -126,8 +126,9 @@ std::tuple<Processes, State> initialize(const Config &config) {
                    << ") -- reconfigure with MAM4XX_NUM_VERTICALS");
 
   Processes processes = {};
-  processes.microphysics =
-      std::make_unique<Microphysics>(config.control.microphysics);
+  if (config.control.microphysics.enable) {
+    processes.microphysics = std::make_unique<Microphysics>(config.control.microphysics);
+  }
 
   State state = {};
   state.atmosphere = mam4::Atmosphere(nlev,

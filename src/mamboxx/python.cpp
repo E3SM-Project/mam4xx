@@ -193,6 +193,15 @@ mam4::microphysics::Config read_microphysics_config(PyObject *microphys) {
     PyObject *nucleation = PyDict_GetItemString(microphys, "nucleation");
     config.nucleation = read_nucleation_config(nucleation);
   }
+
+  // If any parameterizations have been enabled, set the top-level `enable` flag.
+  if (config.coagulation.enable ||
+      config.gas_aerosol_exchange.enable ||
+      config.gas_chemistry.enable ||
+      config.rename.enable ||
+      config.nucleation.enable)
+    config.enable = true;
+
   return config;
 }
 
@@ -248,6 +257,11 @@ read_aerosol_cloud_interaction_config(PyObject *aci) {
     config.dropmixnuc.ice_nucleation =
         read_ice_nucleation_config(ice_nucleation);
   }
+
+  if (config.dropmixnuc.droplet_activation.enable ||
+      config.dropmixnuc.ice_nucleation.enable)
+    config.enable = true;
+
   return config;
 }
 
@@ -919,6 +933,11 @@ bool run_verification_checks(const Config &config, const State &state) {
     PyObject *result = PyObject_Call(check, py_state, NULL);
     EKAT_REQUIRE(PyBool_Check(result),
                  "verification check functions must all return True or False");
+    if (PyErr_Occurred()) {
+      fprintf(stderr, "Error in verification check %s:",
+              PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));
+      PyErr_Print();
+    }
     if (result != Py_True) {
       fprintf(stderr, "Verification check %s FAILED.",
               PyUnicode_AsUTF8(PyObject_GetAttrString(result, "__name__")));

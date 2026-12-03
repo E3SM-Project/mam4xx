@@ -89,6 +89,8 @@ struct SetHetConfig {
 // Config represents a complete aerosol microphysics configuration, and is bound
 // to a specific Microphysics instance.
 struct Config {
+  bool enable; // if false, microphysics will not be run at all
+
   AeroSpeciesView aero_species;
 
   AgingConfig aging;
@@ -177,6 +179,10 @@ struct WorkArrays {
   // sethet work array (size determined using sethet functions)
   View1D sethet;
 };
+
+//------------------------
+// Microphysics interface
+//------------------------
 
 // Microphysics advances the prognostic aerosol state in place by subjecting it
 // to various aerosol microphysics processes (determined by the configuration).
