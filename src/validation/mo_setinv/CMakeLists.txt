@@ -14,7 +14,7 @@ add_executable(mo_setinv_driver
                setinv_test_nlev.cpp
                )
 
-target_link_libraries(mo_setinv_driver skywalker;validation)
+target_link_libraries(mo_setinv_driver validation)
 
 # Copy some Python scripts from mam_x_validation to our binary directory.
 foreach(script

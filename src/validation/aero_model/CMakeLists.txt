@@ -15,7 +15,7 @@ add_executable(aero_model_driver  aero_model_driver.cpp
               aero_model_wetdep.cpp
               aero_model_wetdep_convproc.cpp
               aero_model_calcsize_water_uptake_dr.cpp)
-target_link_libraries(aero_model_driver skywalker;validation)
+target_link_libraries(aero_model_driver validation)
 
 # Copy some Python scripts from mam_x_validation to our binary directory.
 foreach(script
