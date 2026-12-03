@@ -91,6 +91,29 @@ void ndrop_int(Real exp45logsig[AeroConfig::num_modes()],
 } // end ndrop_int
 } // namespace ndrop_od
 
+/// @struct ConvectiveFlags
+/// Switches for sensitivity tests that turn off parts of the convective
+/// processing of aerosols. All default to false (no change in behavior).
+struct ConvectiveFlags {
+  KOKKOS_INLINE_FUNCTION
+  ConvectiveFlags() {}
+  KOKKOS_INLINE_FUNCTION
+  ConvectiveFlags(const ConvectiveFlags &) = default;
+  KOKKOS_INLINE_FUNCTION
+  ~ConvectiveFlags() = default;
+  KOKKOS_INLINE_FUNCTION
+  ConvectiveFlags &operator=(const ConvectiveFlags &) = default;
+
+  // if true, set the convective transport (net flux) term in convproc to
+  // zero; activation and in-cloud wet removal are still applied
+  bool disable_convective_transport = false;
+  // if true, turn off in-updraft (in-cloud) wet removal in convproc
+  bool disable_convective_incloud_wetdep = false;
+  // if true, turn off scavenging by convective rain in wetdep
+  // (srcc = finc = 0) and the corresponding resuspension (resusp_c = 0)
+  bool disable_convective_belowcloud_scav = false;
+};
+
 /// @class ConvProc
 /// This class implements MAM4's ConvProc parameterization.
 class ConvProc {
@@ -298,6 +321,7 @@ public:
     qnew,
     dlfdp,
     x_ratio,
+    dcondt_transport,
     NumScratch
   };
 
@@ -316,6 +340,8 @@ using Const_Kokkos_2D_View =
     Kokkos::View<const Real * [ConvProc::pcnst_extd], Kokkos::MemoryUnmanaged>;
 using Kokkos_2D_View =
     Kokkos::View<Real * [ConvProc::pcnst_extd], Kokkos::MemoryUnmanaged>;
+// 2D view used for diagnostic outputs, indexed (icnst, kk)
+using View2D = DeviceType::view_2d<Real>;
 
 KOKKOS_INLINE_FUNCTION
 void assign_la_lc(const int imode, const int ispec, int &la, int &lc) {
@@ -920,19 +946,18 @@ void ma_precpevap_convproc(
 // sets a SINGLE level on output for the loop over ktop to kbot.  So, it should
 // be possible to input kk and then call in parallel from ktop to kbot.
 KOKKOS_INLINE_FUNCTION
-void initialize_dcondt(const ThreadTeam &team,
-                       const bool doconvproc_extd[ConvProc::pcnst_extd],
-                       const int iflux_method, const int ktop, const int kbot,
-                       const int nlev, const Real dpdry[/* nlev */],
-                       const Real fa_u[/* nlev */], const Real mu[/* nlev+1 */],
-                       const Real md[/* nlev+1 */], Const_Kokkos_2D_View chat,
-                       Const_Kokkos_2D_View gath, Const_Kokkos_2D_View conu,
-                       Const_Kokkos_2D_View cond,
-                       Const_Kokkos_2D_View dconudt_activa,
-                       Const_Kokkos_2D_View dconudt_wetdep,
-                       const Real dudp[/* nlev */], const Real dddp[/* nlev */],
-                       const Real eudp[/* nlev */], const Real eddp[/* nlev */],
-                       Kokkos_2D_View dcondt) {
+void initialize_dcondt(
+    const ThreadTeam &team, const bool doconvproc_extd[ConvProc::pcnst_extd],
+    const int iflux_method, const bool disable_convective_transport,
+    const int ktop, const int kbot, const int nlev,
+    const Real dpdry[/* nlev */], const Real fa_u[/* nlev */],
+    const Real mu[/* nlev+1 */], const Real md[/* nlev+1 */],
+    Const_Kokkos_2D_View chat, Const_Kokkos_2D_View gath,
+    Const_Kokkos_2D_View conu, Const_Kokkos_2D_View cond,
+    Const_Kokkos_2D_View dconudt_activa, Const_Kokkos_2D_View dconudt_wetdep,
+    const Real dudp[/* nlev */], const Real dddp[/* nlev */],
+    const Real eudp[/* nlev */], const Real eddp[/* nlev */],
+    Kokkos_2D_View dcondt, Kokkos_2D_View dcondt_transport) {
   // clang-format off
   // -----------------------------------------------------------------------
   //  initialize dondt and update with aerosol activation and wetdeposition
@@ -944,6 +969,7 @@ void initialize_dcondt(const ThreadTeam &team,
   /* cloudborne aerosol, so the arrays are dimensioned with pcnst_extd = pcnst*2
    in :: doconvproc_extd[pcnst_extd] ! flag for doing convective transport
    in :: iflux_method             ! 1=as in convtran (deep), 2=uwsh
+   in :: disable_convective_transport ! if true, set the convective transport (net flux) term to zero
    in :: ktop                     ! top level index
    in :: kbot                     ! bottom level index
    in :: dpdry[nlev]              ! dp [mb]
@@ -961,12 +987,15 @@ void initialize_dcondt(const ThreadTeam &team,
    in :: eudp[nlev]           ! eu[i][k]*dp[i][k] at current i [mb/s]
    in :: eddp[nlev]           ! ed[i][k]*dp[i][k] at current i [mb/s]
    out :: dcondt[nlev,pcnst_extd]  ! grid-average TMR tendency for current column  [kg/kg/s]
+   out :: dcondt_transport[nlev,pcnst_extd] ! portion of dcondt due to convective transport (net flux) [kg/kg/s]
   */
   // clang-format on
   // initialize variables
   Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int i) {
-    for (int j = 0; j < ConvProc::pcnst_extd; ++j)
+    for (int j = 0; j < ConvProc::pcnst_extd; ++j) {
       dcondt(i, j) = 0.;
+      dcondt_transport(i, j) = 0.;
+    }
   });
   team.team_barrier();
   // loop from ktop to kbot
@@ -1013,7 +1042,12 @@ void initialize_dcondt(const ThreadTeam &team,
           }
         }
         //  net flux [kg/kg/s * mb]
-        const Real netflux = fluxin - fluxout;
+        //  When disable_convective_transport is true, the net flux is set to
+        //  zero, which turns off the vertical redistribution by up/downdrafts
+        //  and environmental subsidence. Activation and in-cloud wet removal
+        //  (netsrce) remain.
+        const Real netflux =
+            disable_convective_transport ? 0.0 : fluxin - fluxout;
 
         // note for C++ refactoring:
         // I was trying to separate dconudt_activa and dconudt_wetdep out
@@ -1022,6 +1056,7 @@ void initialize_dcondt(const ThreadTeam &team,
         const Real netsrce =
             fa_u_dp * (dconudt_activa(kk, icnst) + dconudt_wetdep(kk, icnst));
         dcondt(kk, icnst) = (netflux + netsrce) / dpdry[kk];
+        dcondt_transport(kk, icnst) = netflux / dpdry[kk];
       }
     }
   });
@@ -1638,8 +1673,9 @@ update_qnew_ptend(const bool dotend[aero_model::pcnst],
 template <typename SubView>
 KOKKOS_INLINE_FUNCTION void
 compute_wetdep_tend(const bool doconvproc_extd[ConvProc::pcnst_extd],
-                    const Real dt, const Real dt_u, const Real dp,
-                    const Real cldfrac_i, const Real mu_p_eudp,
+                    const bool disable_convective_incloud_wetdep, const Real dt,
+                    const Real dt_u, const Real dp, const Real cldfrac_i,
+                    const Real mu_p_eudp,
                     const Real aqfrac[ConvProc::pcnst_extd], const Real icwmr,
                     const Real rprd, SubView conu, SubView dconudt_wetdep) {
   // clang-format off
@@ -1689,8 +1725,10 @@ compute_wetdep_tend(const bool doconvproc_extd[ConvProc::pcnst_extd],
   const Real clw_cut = 1.0e-6;
 
   // (in-updraft first order wet removal rate) * dt [unitless]
+  // When disable_convective_incloud_wetdep is true, cdt stays zero, so there is
+  // no in-updraft wet removal and dconudt_wetdep is left unchanged (zero).
   Real cdt = 0.0;
-  if (icwmr > clw_cut && rprd > 0.0) {
+  if (!disable_convective_incloud_wetdep && icwmr > clw_cut && rprd > 0.0) {
     const Real half_cld = 0.5 * cldfrac_i;
     cdt = (half_cld * dp / mu_p_eudp) * rprd / (half_cld * icwmr + dt * rprd);
   }
@@ -1953,6 +1991,7 @@ void compute_updraft_mixing_ratio(
   const ThreadTeam &team,
   const AeroSpeciesView &aero_species,
   const bool doconvproc_extd[ConvProc::pcnst_extd],
+  const bool disable_convective_incloud_wetdep,
   const int nlev,
   const int ktop,
   const int kbot,
@@ -2117,9 +2156,10 @@ void compute_updraft_mixing_ratio(
             // the loop over levels. This loop can NOT be parallelized over kk!
             auto dconudt_wetdep_sub =
                 Kokkos::subview(dconudt_wetdep, kk, Kokkos::ALL());
-            compute_wetdep_tend(doconvproc_extd, dt, dt_u, dp[kk], cldfrac_i,
-                                mu_p_eudp, aqfrac, icwmr[kk], rprd[kk],
-                                conu_sub, dconudt_wetdep_sub);
+            compute_wetdep_tend(doconvproc_extd,
+                                disable_convective_incloud_wetdep, dt, dt_u,
+                                dp[kk], cldfrac_i, mu_p_eudp, aqfrac, icwmr[kk],
+                                rprd[kk], conu_sub, dconudt_wetdep_sub);
 
             // compute updraft fractional area; for update fluxes use
             // *** these must obey  dt_u(k)*mu_p_eudp = dpdry(k)*fa_u(k)
@@ -2133,23 +2173,24 @@ void compute_updraft_mixing_ratio(
 }
 // ======================================================================================
 template <typename SubView, typename ConstSubView>
-KOKKOS_INLINE_FUNCTION void
-ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
-                 const Kokkos::View<Real *>
-                     scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-                 const int nlev, const ConvProc::convtype convtype,
-                 const Real dt, const Real temperature[/* nlev */],
-                 const Real pmid[/* nlev */], ConstSubView qnew,
-                 const Real du[/* nlev */], const Real eu[/* nlev */],
-                 const Real ed[/* nlev */], const Real dp[/* nlev */],
-                 const Real dpdry[/* nlev */], const int ktop, const int kbot,
-                 const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
-                 const Real cldfrac[/* nlev */], const Real icwmr[/* nlev */],
-                 const Real rprd[/* nlev */], const Real evapc[/* nlev */],
-                 SubView dqdt, const bool doconvproc[/* aero_model::pcnst */],
-                 Real qsrflx[/* aero_model::pcnst */][nsrflx],
-                 const int species_class[/* aero_model::pcnst */],
-                 Real &xx_mfup_max, Real &xx_wcldbase, int &xx_kcldbase) {
+KOKKOS_INLINE_FUNCTION void ma_convproc_tend(
+    const ThreadTeam &team, const AeroSpeciesView &aero_species,
+    const Kokkos::View<Real *>
+        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
+    const int nlev, const ConvProc::convtype convtype,
+    const ConvectiveFlags &convective_flags, const Real dt,
+    const Real temperature[/* nlev */], const Real pmid[/* nlev */],
+    ConstSubView qnew, const Real du[/* nlev */], const Real eu[/* nlev */],
+    const Real ed[/* nlev */], const Real dp[/* nlev */],
+    const Real dpdry[/* nlev */], const int ktop, const int kbot,
+    const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
+    const Real cldfrac[/* nlev */], const Real icwmr[/* nlev */],
+    const Real rprd[/* nlev */], const Real evapc[/* nlev */], SubView dqdt,
+    const bool doconvproc[/* aero_model::pcnst */],
+    Real qsrflx[/* aero_model::pcnst */][nsrflx],
+    const int species_class[/* aero_model::pcnst */], Real &xx_mfup_max,
+    Real &xx_wcldbase, int &xx_kcldbase, const View2D &conv_transport_tend,
+    const View2D &conv_incloud_wetdep_tend) {
   // clang-format off
   /*
   // -----------------------------------------------------------------------
@@ -2336,6 +2377,11 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
       Kokkos::View<Real *[pcnst_extd], Kokkos::MemoryUnmanaged>(
           scratch1Dviews[ConvProc::Col1DViewInd::dcondt_resusp].data(), nlev,
           pcnst_extd);
+  // portion of dcondt due to convective transport (net flux) [kg/kg/s]
+  Kokkos_2D_View dcondt_transport =
+      Kokkos::View<Real *[pcnst_extd], Kokkos::MemoryUnmanaged>(
+          scratch1Dviews[ConvProc::Col1DViewInd::dcondt_transport].data(), nlev,
+          pcnst_extd);
 
   // sumactiva(pcnst_extd)    ! sum (over layers) of dp*dconudt_activa [kg/kg/s]
   // sumaqchem(pcnst_extd)    ! sum (over layers) of dp*dconudt_aqchem [kg/kg/s]
@@ -2422,6 +2468,16 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
   // calculate height of layer interface above ground
   compute_midlev_height(team, nlev, dpdry, rhoair.data(), zmagl.data());
 
+  // diagnostic outputs: contributions of convective transport and in-cloud
+  // wet removal to the interstitial tendency (averaged over substeps)
+  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int kk) {
+    for (int icnst = 0; icnst < pcnst; ++icnst) {
+      conv_transport_tend(icnst, kk) = 0.0;
+      conv_incloud_wetdep_tend(icnst, kk) = 0.0;
+    }
+  });
+  team.team_barrier();
+
   for (int jtsub = 0; jtsub < ntsub; ++jtsub) {
 
     // initialize some tracer mixing ratio arrays
@@ -2430,10 +2486,12 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
 
     // Compute updraft mixing ratios from cloudbase to cloudtop
     compute_updraft_mixing_ratio(
-        team, aero_species, doconvproc_extd, nlev, ktop, kbot, iconvtype, dt,
-        dp, dpdry, cldfrac, rhoair.data(), zmagl.data(), mu.data(), eudp.data(),
-        gath, temperature, aqfrac, icwmr, rprd, fa_u.data(), dconudt_wetdep,
-        dconudt_activa, conu, xx_wcldbase, xx_kcldbase);
+        team, aero_species, doconvproc_extd,
+        convective_flags.disable_convective_incloud_wetdep, nlev, ktop, kbot,
+        iconvtype, dt, dp, dpdry, cldfrac, rhoair.data(), zmagl.data(),
+        mu.data(), eudp.data(), gath, temperature, aqfrac, icwmr, rprd,
+        fa_u.data(), dconudt_wetdep, dconudt_activa, conu, xx_wcldbase,
+        xx_kcldbase);
 
     // Compute downdraft mixing ratios from cloudtop to cloudbase
     compute_downdraft_mixing_ratio(team, doconvproc_extd, ktop, kbot, md.data(),
@@ -2442,10 +2500,12 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
     // Now compute fluxes and tendencies
     // NOTE:  The approach used in convtran applies to inert tracers and
     //        must be modified to include source and sink terms
-    initialize_dcondt(team, doconvproc_extd, iflux_method, ktop, kbot, nlev,
-                      dpdry, fa_u.data(), mu.data(), md.data(), chat, gath,
-                      conu, cond, dconudt_activa, dconudt_wetdep, dudp.data(),
-                      dddp.data(), eudp.data(), eddp.data(), dcondt);
+    initialize_dcondt(team, doconvproc_extd, iflux_method,
+                      convective_flags.disable_convective_transport, ktop, kbot,
+                      nlev, dpdry, fa_u.data(), mu.data(), md.data(), chat,
+                      gath, conu, cond, dconudt_activa, dconudt_wetdep,
+                      dudp.data(), dddp.data(), eudp.data(), eddp.data(),
+                      dcondt, dcondt_transport);
 
     // compute dcondt_wetdep for next subroutine
     Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int i) {
@@ -2466,6 +2526,40 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
           }
         });
     team.team_barrier();
+
+    // accumulate the diagnostic contributions of convective transport and
+    // in-cloud wet removal to the interstitial tendency. Like dqdt, they are
+    // averaged over the substeps, and the convective-cloudborne part (lc) is
+    // folded into the interstitial species (la), as ma_resuspend_convproc
+    // does for dcondt.
+    {
+      const Real xinv_ntsub = 1.0 / ntsub;
+      Kokkos::parallel_for(
+          Kokkos::TeamVectorRange(team, ktop, kbot), [&](int kk) {
+            for (int icnst = 1; icnst < pcnst; ++icnst) {
+              if (doconvproc_extd[icnst]) {
+                conv_transport_tend(icnst, kk) +=
+                    dcondt_transport(kk, icnst) * xinv_ntsub;
+                conv_incloud_wetdep_tend(icnst, kk) +=
+                    dcondt_wetdep(kk, icnst) * xinv_ntsub;
+              }
+            }
+            for (int imode = 0; imode < AeroConfig::num_modes(); ++imode) {
+              for (int ispec = -1; ispec < num_species_mode(imode); ++ispec) {
+                int la, lc;
+                assign_la_lc(imode, ispec, la, lc);
+                if (la > -1 && la < pcnst && lc > -1 && lc < pcnst_extd &&
+                    doconvproc_extd[lc]) {
+                  conv_transport_tend(la, kk) +=
+                      dcondt_transport(kk, lc) * xinv_ntsub;
+                  conv_incloud_wetdep_tend(la, kk) +=
+                      dcondt_wetdep(kk, lc) * xinv_ntsub;
+                }
+              }
+            }
+          });
+      team.team_barrier();
+    }
     // calculate effects of precipitation evaporation
     ma_precpevap_convproc(team, ktop, nlev, dcondt_wetdep, rprd, evapc, dpdry,
                           doconvproc_extd, species_class, mmtoo_prevap_resusp,
@@ -2532,7 +2626,8 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
     const ThreadTeam &team, const AeroSpeciesView &aero_species,
     const Kokkos::View<Real *>
         scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const bool convproc_do_aer, const bool convproc_do_gas,
+    const ConvectiveFlags &convective_flags, const int nlev,
     const Real temperature[/* nlev */], const Real pmid[/* nlev */],
     const Real dpdry[/* nlev */], const Real dt, const Real cldfrac[/* nlev */],
     const Real icwmr[/* nlev */], const Real rprddp[/* nlev */],
@@ -2542,7 +2637,8 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
     ConstSubView qnew, const int species_class[/* aero_model::pcnst */],
     const int mmtoo_prevap_resusp[/* aero_model::pcnst */], SubView dqdt,
     Real qsrflx[/* aero_model::pcnst */][nsrflx],
-    bool dotend[aero_model::pcnst]) {
+    bool dotend[aero_model::pcnst], const View2D &conv_transport_tend,
+    const View2D &conv_incloud_wetdep_tend) {
 
   // clang-format off
   // -----------------------------------------------------------------------
@@ -2627,11 +2723,12 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
   //
   // clang-format on
 
-  ma_convproc_tend(team, aero_species, scratch1Dviews, nlev, ConvProc::Deep, dt,
-                   temperature, pmid, qnew, du, eu, ed, dp, dpdry, ktop, kbot,
-                   mmtoo_prevap_resusp, cldfrac, icwmr, rprddp, evapcdp, dqdt,
-                   dotend, qsrflx, species_class, xx_mfup_max, xx_wcldbase,
-                   xx_kcldbase);
+  ma_convproc_tend(team, aero_species, scratch1Dviews, nlev, ConvProc::Deep,
+                   convective_flags, dt, temperature, pmid, qnew, du, eu, ed,
+                   dp, dpdry, ktop, kbot, mmtoo_prevap_resusp, cldfrac, icwmr,
+                   rprddp, evapcdp, dqdt, dotend, qsrflx, species_class,
+                   xx_mfup_max, xx_wcldbase, xx_kcldbase, conv_transport_tend,
+                   conv_incloud_wetdep_tend);
 }
 
 // =========================================================================================
@@ -2640,7 +2737,8 @@ void ma_convproc_intr(
     const ThreadTeam &team, const AeroSpeciesView &aero_species,
     const Kokkos::View<Real *>
         scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const bool convproc_do_aer, const bool convproc_do_gas,
+    const ConvectiveFlags &convective_flags, const int nlev,
     const Real temperature[/* nlev */], const Real pmid[/* nlev */],
     const Real dpdry[/* nlev */], const Real dt, const Real dp_frac[/* nlev */],
     const Real icwmrdp[/* nlev */], const Real rprddp[/* nlev */],
@@ -2651,7 +2749,8 @@ void ma_convproc_intr(
     const int mmtoo_prevap_resusp[aero_model::pcnst],
     const Diagnostics::ColumnTracerView state_q,
     Diagnostics::ColumnTracerView ptend_q, bool ptend_lq[aero_model::pcnst],
-    Real aerdepwetis[aero_model::pcnst]) {
+    Real aerdepwetis[aero_model::pcnst], const View2D &conv_transport_tend,
+    const View2D &conv_incloud_wetdep_tend) {
 
   //-----------------------------------------------------------------------
   //
@@ -2765,10 +2864,11 @@ void ma_convproc_intr(
     });
     team.team_barrier();
     ma_convproc_dp_intr(team, aero_species, scratch1Dviews, convproc_do_aer,
-                        convproc_do_gas, nlev, temperature, pmid, dpdry, dt,
-                        dp_frac, icwmrdp, rprddp, evapcdp, du, eu, ed, dp, ktop,
-                        kbot, qnew, species_class, mmtoo_prevap_resusp, dqdt,
-                        qsrflx, dotend);
+                        convproc_do_gas, convective_flags, nlev, temperature,
+                        pmid, dpdry, dt, dp_frac, icwmrdp, rprddp, evapcdp, du,
+                        eu, ed, dp, ktop, kbot, qnew, species_class,
+                        mmtoo_prevap_resusp, dqdt, qsrflx, dotend,
+                        conv_transport_tend, conv_incloud_wetdep_tend);
     team.team_barrier();
     // apply deep conv processing tendency
     Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int kk) {
@@ -2842,6 +2942,9 @@ int get_scratch1d_work_len(const int nlev) {
 
   // Index 31: x_ratio - precipitation resuspension ratio
   work_len += nlev;
+
+  // Index 32: dcondt_transport - portion of dcondt due to convective transport
+  work_len += nlev * pcnst_extd;
 
   return work_len;
 }
@@ -2922,6 +3025,9 @@ KOKKOS_INLINE_FUNCTION void init_scratch_1d_views(
   work_ptr += nlev;
   scratch1Dviews[ConvProc::x_ratio] = View1D(work_ptr, nlev);
   work_ptr += nlev;
+  scratch1Dviews[ConvProc::dcondt_transport] =
+      View1D(work_ptr, nlev * pcnst_extd);
+  work_ptr += nlev * pcnst_extd;
 }
 
 } // namespace convproc

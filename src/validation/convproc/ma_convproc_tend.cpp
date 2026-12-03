@@ -73,6 +73,8 @@ void init_scratch(
   Kokkos::resize(scratch1Dviews[mam4::ConvProc::sumwetdep],
                  mam4::ConvProc::pcnst_extd);
   Kokkos::resize(scratch1Dviews[mam4::ConvProc::x_ratio], config_.nlev);
+  Kokkos::resize(scratch1Dviews[mam4::ConvProc::dcondt_transport],
+                 config_.nlev * mam4::ConvProc::pcnst_extd);
 }
 
 void get_input(const Input &input, const std::string &name, const int size,
@@ -203,6 +205,11 @@ void ma_convproc_tend(Ensemble *ensemble) {
 
     // Run function in parallel_for for GPU compatibility
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
+    // diagnostic outputs (not checked against the Fortran reference)
+    mam4::DeviceType::view_2d<Real> conv_transport_tend(
+        "conv_transport_tend", mam4::aero_model::pcnst, nlev);
+    mam4::DeviceType::view_2d<Real> conv_incloud_wetdep_tend(
+        "conv_incloud_wetdep_tend", mam4::aero_model::pcnst, nlev);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
           Real cldfrac[nlev], icwmr[nlev], pmid[nlev], rprd[nlev], dpdry[nlev],
@@ -248,11 +255,12 @@ void ma_convproc_tend(Ensemble *ensemble) {
           int xx_kcldbase;
 
           mam4::convproc::ma_convproc_tend(
-              team, aero_species, scratch1Dviews, nlev, convtype, dt,
-              temperature, pmid, qnew_dev, du, eu, ed, dp, dpdry, ktop, kbot,
-              mmtoo_prevap_resusp, cldfrac, icwmr, rprd, evapc, dqdt_view,
-              doconvproc, qsrflx, species_class, xx_mfup_max, xx_wcldbase,
-              xx_kcldbase);
+              team, aero_species, scratch1Dviews, nlev, convtype,
+              mam4::ConvectiveFlags(), dt, temperature, pmid, qnew_dev, du, eu,
+              ed, dp, dpdry, ktop, kbot, mmtoo_prevap_resusp, cldfrac, icwmr,
+              rprd, evapc, dqdt_view, doconvproc, qsrflx, species_class,
+              xx_mfup_max, xx_wcldbase, xx_kcldbase, conv_transport_tend,
+              conv_incloud_wetdep_tend);
 
           // Copy results back to device
           for (int i = 0; i < nlev; ++i) {

@@ -120,6 +120,13 @@ void aero_model_wetdep(Ensemble *ensemble) {
     mam4::wetdep::View1D aerdepwetis("aerdepwetis", mam4::aero_model::pcnst);
     mam4::wetdep::View1D aerdepwetis_convproc("aerdepwetis_convproc",
                                               mam4::aero_model::pcnst);
+    // diagnostic outputs (not checked against the Fortran reference)
+    mam4::DeviceType::view_2d<Real> conv_transport_tend(
+        "conv_transport_tend", mam4::aero_model::pcnst, mam4::nlev);
+    mam4::DeviceType::view_2d<Real> conv_incloud_wetdep_tend(
+        "conv_incloud_wetdep_tend", mam4::aero_model::pcnst, mam4::nlev);
+    mam4::DeviceType::view_2d<Real> conv_belowcloud_scav_tend(
+        "conv_belowcloud_scav_tend", mam4::aero_model::pcnst, mam4::nlev);
     const int num_modes = aero_config.num_modes();
 
     Kokkos::View<int *> isprx("isprx", nlev);
@@ -222,10 +229,13 @@ void aero_model_wetdep(Ensemble *ensemble) {
               qaerwat, wetdens,
               // output
               aerdepwetis, aerdepwetcw, work, isprx, aerdepwetis_convproc,
+              conv_transport_tend, conv_incloud_wetdep_tend,
+              conv_belowcloud_scav_tend,
               // Convection parameters
               scratch1Dviews, du_icol, eu_icol, ed_icol, dp_icol,
               p_del_dry_icol, ktop, kbot, convproc_do_aer, convproc_do_gas,
-              zm_activity, species_class, mmtoo_prevap_resusp, aero_config);
+              mam4::ConvectiveFlags(), zm_activity, species_class,
+              mmtoo_prevap_resusp, aero_config);
 
           team.team_barrier();
           Kokkos::parallel_for(

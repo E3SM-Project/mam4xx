@@ -65,6 +65,8 @@ void init_scratch(
   Kokkos::resize(scratch1Dviews[mam4::ConvProc::sumwetdep],
                  mam4::ConvProc::pcnst_extd);
   Kokkos::resize(scratch1Dviews[mam4::ConvProc::x_ratio], config_.nlev);
+  Kokkos::resize(scratch1Dviews[mam4::ConvProc::dcondt_transport],
+                 config_.nlev * mam4::ConvProc::pcnst_extd);
 }
 
 void get_input(const Input &input, const std::string &name, const int size,
@@ -188,6 +190,11 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
         scratch1Dviews[mam4::ConvProc::Col1DViewInd::NumScratch];
     init_scratch(scratch1Dviews);
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
+    // diagnostic outputs (not checked against the Fortran reference)
+    mam4::DeviceType::view_2d<Real> conv_transport_tend(
+        "conv_transport_tend", mam4::aero_model::pcnst, nlev);
+    mam4::DeviceType::view_2d<Real> conv_incloud_wetdep_tend(
+        "conv_incloud_wetdep_tend", mam4::aero_model::pcnst, nlev);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
           Real cldfrac[nlev], icwmr[nlev], pmid[nlev], rprd[nlev], dpdry[nlev],
@@ -217,9 +224,10 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
           const bool convproc_do_gas = true;
           mam4::convproc::ma_convproc_dp_intr(
               team, aero_species, scratch1Dviews, convproc_do_aer,
-              convproc_do_gas, nlev, temperature, pmid, dpdry, dt, cldfrac,
-              icwmr, rprd, evapc, du, eu, ed, dp, ktop, kbot, qnew_dev,
-              species_class, mmtoo_prevap_resusp, dqdt_view, qsrflx, dotend);
+              convproc_do_gas, mam4::ConvectiveFlags(), nlev, temperature, pmid,
+              dpdry, dt, cldfrac, icwmr, rprd, evapc, du, eu, ed, dp, ktop,
+              kbot, qnew_dev, species_class, mmtoo_prevap_resusp, dqdt_view,
+              qsrflx, dotend, conv_transport_tend, conv_incloud_wetdep_tend);
 
           for (int i = 0; i < nlev; ++i) {
             for (int j = 0; j < pcnst; ++j) {
