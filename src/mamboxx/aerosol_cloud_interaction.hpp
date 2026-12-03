@@ -51,6 +51,8 @@ struct DropMixNucConfig {
 };
 
 struct Config {
+  bool enable; // if false, aerosol-cloud interactions will not run at all
+
   // NOTE: In the greatness of time, we'd like things organized this way...
   // DropletActivationConfig     droplet_activation;
   // HeterogeneousFreezingConfig heterogeneous_freezing;

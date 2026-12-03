@@ -46,13 +46,12 @@ int main(int argc, char *argv[]) {
   }
 
   Kokkos::initialize(argc, argv);
+  std::atexit(Kokkos::finalize);
 
   auto config = mamboxx::read_config(args.filename);
   auto result = mamboxx::run(config);
 
   // TODO: show results!
-
-  Kokkos::finalize();
 
   return 0;
 }
