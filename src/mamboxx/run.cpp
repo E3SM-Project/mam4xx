@@ -262,12 +262,17 @@ Result run(const Config &config) {
 
   auto [processes, state] = initialize(config);
 
+  fprintf(stderr, "Running for %d time steps (dt = %g)...\n", config.time.nstep, config.time.dt);
   for (int i = 0; i < config.time.nstep; ++i) {
     step(processes, state, config.time.dt);
     update_diagnostics(processes, state, config.time.dt, diagnostics);
   }
 
-  bool passed = run_verification_checks(config, state);
+  if (!config.verification.checks.empty()) {
+    run_verification_checks(config, state);
+  } else {
+    fprintf(stderr, "No verification checks specified!\n");
+  }
 
   Result result = {};
   finalize(state, result);
