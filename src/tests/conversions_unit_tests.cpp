@@ -160,7 +160,7 @@ TEST_CASE("conversions", "") {
 
     auto const temp_celsius = unit_temp - mam4::Constants::freezing_pt_h2o;
     auto const check_magnus_ew =
-        6.1094 * mam4::exp((17.625 * temp_celsius) / (234.04 + temp_celsius));
+        6.1094 * mam4::exp((17.625 * temp_celsius) / (243.04 + temp_celsius));
     logger.info("magnus ew = {}, check magnus ew = {}", magnus_ew,
                 check_magnus_ew * 100);
 
