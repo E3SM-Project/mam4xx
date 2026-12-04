@@ -1,6 +1,5 @@
 # C4: Preservation of uniform initial condition
 
-import numpy as np
 
 #---------------------
 # Verification checks
@@ -12,16 +11,18 @@ import numpy as np
 # by selecting appropriate names.
 
 def mixing_ratios_remain_invariant(state):
+    import numpy as np
     modes = state.prognostics.modes
-    return np.all(modes.accumulation.so4 == modes.accumulation.so40) and \
-           np.all(modes.accumulation.pom == modes.accumulation.pom0) and \
-           np.all(modes.accumulation.soa == modes.accumulation.soa0) and \
-           np.all(modes.accumulation.bc  == modes.accumulation.bc0 ) and \
-           np.all(modes.accumulation.dst == modes.accumulation.dst0) and \
-           np.all(modes.accumulation.ncl == modes.accumulation.ncl0) and \
-           np.all(modes.accumulation.mom == modes.accumulation.mom0)
+    return np.all(modes.interstitial.accumulation.so4 == modes.interstitial.accumulation.so40) and \
+           np.all(modes.interstitial.accumulation.pom == modes.interstitial.accumulation.pom0) and \
+           np.all(modes.interstitial.accumulation.soa == modes.interstitial.accumulation.soa0) and \
+           np.all(modes.interstitial.accumulation.bc  == modes.interstitial.accumulation.bc0 ) and \
+           np.all(modes.interstitial.accumulation.dst == modes.interstitial.accumulation.dst0) and \
+           np.all(modes.interstitial.accumulation.ncl == modes.interstitial.accumulation.ncl0) and \
+           np.all(modes.interstitial.accumulation.mom == modes.interstitial.accumulation.mom0)
 
 def mixing_ratios_remain_uniform(state):
+    import numpy as np
     modes = state.prognostics.modes
     return np.all(modes.accumulation.so4 == modes.accumulation.so4[0]) and \
            np.all(modes.accumulation.pom == modes.accumulation.pom[0]) and \
@@ -65,7 +66,8 @@ column(name = 'C4_uniform_state_without_mixing',
         'temperature': 273.0,                 # K; held fixed
         'pressure': 100000.0,                 # Pa; held fixed
         'initial_cloud_droplet_number': 0.0,  # m^-3
-        'relative_humidity': 0.0,              # unitless
+        'relative_humidity': 0.0,             # unitless
+        'vapor_mixing_ratio': 0.1,            # unitless
     },
 
     aerosols = {

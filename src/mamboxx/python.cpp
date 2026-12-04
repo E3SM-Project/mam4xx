@@ -8,6 +8,8 @@
 #include "mamboxx/microphysics.hpp"
 #include <mam4xx/mam4_math.hpp>
 
+#include <numpy/arrayobject.h>
+
 #include <array>
 
 namespace mamboxx {
@@ -300,6 +302,8 @@ AtmosphereConfig read_atmosphere(PyObject *atmosphere) {
   cfg.pressure = read_box_or_column_field("atmosphere", atmosphere, "pressure");
   cfg.relative_humidity =
       read_box_or_column_field("atmosphere", atmosphere, "relative_humidity");
+  cfg.vapor_mixing_ratio =
+      read_box_or_column_field("atmosphere", atmosphere, "vapor_mixing_ratio");
 
   EKAT_REQUIRE(
       cfg.temperature.size() == cfg.pressure.size() and
@@ -619,13 +623,12 @@ VerificationConfig read_verification(PyObject *verification) {
 
 // Python wrapper for configuration, passed to box and column functions.
 typedef struct {
-  PyObject_HEAD Config *config;
+  PyObject_HEAD
+  Config *config;
 } PyConfig;
-
 static PyTypeObject PyConfigType = {
-    PyVarObject_HEAD_INIT(NULL, 0) "mamboxx.Config" /* tp_name */
+  PyVarObject_HEAD_INIT(NULL, 0) "mamboxx.Config" /* tp_name */
 };
-
 void create_py_config_type() {
   PyConfigType.tp_new = PyType_GenericNew;
   PyConfigType.tp_basicsize = sizeof(PyConfig);
@@ -635,6 +638,48 @@ void create_py_config_type() {
 
   PyType_Ready(&PyConfigType);
   Py_INCREF(&PyConfigType);
+}
+
+// Python wrapper for a portion of the exposed state that stores data in an
+// underlying dict
+typedef struct {
+  PyObject_HEAD
+  PyObject *dict; // underlying dict with attributes exposed
+} PyState;
+static PyTypeObject PyStateType = {
+  PyVarObject_HEAD_INIT(NULL, 0) "mamboxx.State" /* tp_name */
+};
+static int PyInitState(PyObject *self, PyObject *args, PyObject *kwds) {
+  PyState *state = (PyState*)self;
+  if (!PyArg_ParseTuple(args, "O!", &PyDict_Type, &state->dict)) // NOTE: assumes ownership of dict!
+    return -1;
+  return 0;
+}
+static PyObject *PyStateGetAttro(PyObject *self, PyObject *attr) {
+  PyState *state = (PyState*)self;
+  // When a state's attribute is requested, forward the request to its dict.
+  PyObject *attr_obj;
+  if (PyDict_GetItemRef(state->dict, attr, &attr_obj) < 0) { // NOTE: create a new ref
+    PyErr_Format(PyExc_AttributeError, "%s object has no %s attribute",
+        state->ob_base.ob_type->tp_name, PyUnicode_AsUTF8(attr));
+    return nullptr;
+  }
+  return attr_obj;
+}
+void create_py_state_type() {
+  PyStateType.tp_new = PyType_GenericNew;
+  PyStateType.tp_init = PyInitState;
+  PyStateType.tp_basicsize = sizeof(PyState);
+  //PyStateType.tp_dealloc=(destructor) PyState_dealloc;
+  PyStateType.tp_flags = Py_TPFLAGS_DEFAULT;
+  PyStateType.tp_getattro = PyStateGetAttro;
+  PyStateType.tp_doc = "State";
+
+  PyType_Ready(&PyStateType);
+  Py_INCREF(&PyStateType);
+}
+static PyObject *PyState_FromDict(PyObject *dict) {
+  return PyObject_CallOneArg((PyObject*)&PyStateType, dict);
 }
 
 PyObject *box(PyObject *self, PyObject *args, PyObject *keywords) {
@@ -739,23 +784,39 @@ PyMethodDef column_def = {
                                                     // be longer)
 };
 
+// Convenience function to set an item in a dictionary without incrementing its ref count.
+int PyDict_Set(PyObject *dict, const char *key, PyObject *val) {
+  int result = PyDict_SetItemString(dict, key, val);
+  Py_DECREF(val);
+  return result;
+}
+
+PyObject *create_python_constants() {
+  // convenient physical constants
+  PyObject *constants_dict = PyDict_New();
+  PyDict_Set(constants_dict, "gas_constant", PyFloat_FromDouble(8.314563841815325));
+  return PyState_FromDict(constants_dict);
+}
+
 // Registers Python functions and objects as global objects, returning a
 // dictionary of these globals.
 PyObject *register_python_globals(Config &config) {
   if (!Py_IsInitialized()) {
     Py_Initialize();
     EKAT_REQUIRE(Py_IsInitialized(), "failed to initialize Python interpreter");
+    int status = PyArray_ImportNumPyAPI();
+    EKAT_REQUIRE(status >= 0, "failed to initialize numpy");
     std::atexit(Py_Finalize);
   }
 
   PyObject *globals = PyDict_New();
 
-  // convenient physical constants
-  PyObject *constants = PyDict_New();
-  PyDict_SetItemString(constants, "gas_constant",
-                       PyFloat_FromDouble(8.314563841815325));
-  PyDict_SetItemString(globals, "constants", constants);
-  Py_DECREF(constants);
+  // Register the type we use to expose objects backed by dicts (like constants
+  // and the final state).
+  create_py_state_type();
+
+  PyObject *constants = create_python_constants();
+  PyDict_Set(globals, "constants", constants);
 
   // Create a Python representation of the config so we can pass it in.
   create_py_config_type();
@@ -766,13 +827,11 @@ PyObject *register_python_globals(Config &config) {
   if (mam4::nlev == 1) {
     // box model function
     PyObject *box_function = PyCFunction_New(&box_def, py_config);
-    PyDict_SetItemString(globals, "box", box_function);
-    Py_DECREF(box_function);
+    PyDict_Set(globals, "box", box_function);
   } else {
     // column model function
     PyObject *column_function = PyCFunction_New(&column_def, py_config);
-    PyDict_SetItemString(globals, "column", column_function);
-    Py_DECREF(column_function);
+    PyDict_Set(globals, "column", column_function);
   }
 
   return globals;
@@ -782,26 +841,116 @@ PyObject *register_python_globals(Config &config) {
 // Construction of an aerosol state for use in verification checks
 //-----------------------------------------------------------------
 
+// Creates a new numpy array and populates it with data from a column view.
 PyObject *create_python_column(mam4::ColumnView device_view,
                                HostColumnView host_view) {
-  PyObject *py_col = PyList_New(mam4::nlev);
+  Py_ssize_t dims[] = {mam4::nlev};
+  int data_type = (sizeof(Real) == sizeof(double)) ? NPY_FLOAT64: NPY_FLOAT32;
+  PyObject *py_col = PyArray_SimpleNew(1, dims, data_type);
+  Real *data = (Real*)PyArray_DATA((PyArrayObject*)py_col);
   Kokkos::deep_copy(host_view, device_view);
   for (auto i = 0; i < mam4::nlev; ++i) {
-    PyList_SetItem(py_col, i, PyFloat_FromDouble((double)host_view(i)));
+    data[i] = host_view(i);
   }
   return py_col;
 }
 
-PyObject *create_python_atmosphere(const mam4::Atmosphere &atmosphere,
-                                   HostColumnView host_view) {
-  PyObject *py_atm = _PyObject_New(&PyBaseObject_Type);
-  return py_atm;
+// Creates a new numpy array and populates it with data from a const column view.
+PyObject *create_python_column(mam4::ConstColumnView device_view,
+                               HostColumnView host_view) {
+  Py_ssize_t dims[] = {mam4::nlev};
+  int data_type = (sizeof(Real) == sizeof(double)) ? NPY_FLOAT64: NPY_FLOAT32;
+  PyObject *py_col = PyArray_SimpleNew(1, dims, data_type);
+  Real *data = (Real*)PyArray_DATA((PyArrayObject*)py_col);
+  Kokkos::deep_copy(host_view, device_view);
+  for (auto i = 0; i < mam4::nlev; ++i) {
+    data[i] = host_view(i);
+  }
+  return py_col;
 }
 
-PyObject *create_python_mode(const mam4::Prognostics &prognostics,
+// Creates a new numpy array and populates it with data from a std::vector.
+// NOTE: An empty vector produces a zero-valued column.
+PyObject *create_python_column(const std::vector<Real> &vec) {
+  Py_ssize_t dims[] = {mam4::nlev};
+  int data_type = (sizeof(Real) == sizeof(double)) ? NPY_FLOAT64: NPY_FLOAT32;
+  PyObject *py_col = PyArray_SimpleNew(1, dims, data_type);
+  Real *data = (Real*)PyArray_DATA((PyArrayObject*)py_col);
+  for (auto i = 0; i < mam4::nlev; ++i) {
+    data[i] = (vec.empty()) ? 0.0 : vec[i];
+  }
+  return py_col;
+}
+
+PyObject *create_python_atmosphere(const AtmosphereConfig &config,
+                                   const mam4::Atmosphere &atmosphere,
+                                   HostColumnView host_view) {
+  PyObject *py_T   = create_python_column(atmosphere.temperature, host_view);
+  PyObject *py_T0  = create_python_column(config.temperature);
+  PyObject *py_p   = create_python_column(atmosphere.pressure, host_view);
+  PyObject *py_p0  = create_python_column(config.pressure);
+  PyObject *py_qv  = create_python_column(atmosphere.vapor_mixing_ratio, host_view);
+  PyObject *py_qv0 = create_python_column(config.vapor_mixing_ratio);
+
+  PyObject *dict = PyDict_New();
+  PyDict_Set(dict, "temperature", py_T);
+  PyDict_Set(dict, "temperature0", py_T0);
+  PyDict_Set(dict, "pressure", py_p);
+  PyDict_Set(dict, "pressure", py_p0);
+  PyDict_Set(dict, "vapor_mixing_ratio", py_qv);
+  PyDict_Set(dict, "vapor_mixing_ratio", py_qv0);
+  return PyState_FromDict(dict);
+}
+
+static std::string mode_names[4] = {
+    "accumulation",
+    "aitken",
+    "coarse",
+    "primary carbon",
+};
+
+PyObject *create_python_empty_mode(int mode_index) {
+  std::vector<Real> zeros(mam4::nlev, 0.0);
+
+  PyObject *interstitial_dict = PyDict_New();
+  PyObject *py_n_i  = create_python_column(zeros);
+  PyObject *py_n_i0 = create_python_column(zeros);
+  PyDict_Set(interstitial_dict, "number_density", py_n_i);
+  PyDict_Set(interstitial_dict, "number_density0", py_n_i0);
+  int num_species = mam4::AeroConfig::nspec_amode(mode_index);
+  for (int s = 0; s < num_species; ++s) {
+    mam4::AeroId a_id = mam4::mode_aero_species(mode_index, s);
+    std::string species_name = mam4::aero_id_str(a_id).c_str();
+    PyObject *py_q_i = create_python_column(zeros);
+    PyObject *py_q_i0 = create_python_column(zeros);
+    PyDict_Set(interstitial_dict, species_name.c_str(), py_q_i);
+    PyDict_Set(interstitial_dict, (species_name + "0").c_str(), py_q_i);
+  }
+
+  PyObject *cloudborne_dict = PyDict_New();
+  PyObject *py_n_c = create_python_column(zeros);
+  PyObject *py_n_c0 = create_python_column(zeros);
+  PyDict_Set(cloudborne_dict, "number_density", py_n_c);
+  PyDict_Set(cloudborne_dict, "number_density0", py_n_c0);
+  for (int s = 0; s < num_species; ++s) {
+    mam4::AeroId a_id = mam4::mode_aero_species(mode_index, s);
+    std::string species_name = mam4::aero_id_str(a_id).c_str();
+    PyObject *py_q_c = create_python_column(zeros);
+    PyObject *py_q_c0 = create_python_column(zeros);
+    PyDict_Set(cloudborne_dict, species_name.c_str(), py_q_c);
+    PyDict_Set(cloudborne_dict, (species_name + "0").c_str(), py_q_c);
+  }
+
+  PyObject *dict = PyDict_New();
+  PyDict_Set(dict, "interstitial", PyState_FromDict(interstitial_dict));
+  PyDict_Set(dict, "cloudborne", PyState_FromDict(cloudborne_dict));
+  return PyState_FromDict(dict);
+}
+
+PyObject *create_python_mode(const AerosolConfig &config,
+                             const mam4::Prognostics &prognostics,
                              mam4::ModeIndex mode_index,
                              HostColumnView host_view) {
-  PyObject *py_mode = _PyObject_New(&PyBaseObject_Type);
   int m = int(mode_index);
   switch (mode_index) {
   case mam4::ModeIndex::Accumulation:
@@ -815,89 +964,110 @@ PyObject *create_python_mode(const mam4::Prognostics &prognostics,
   default:
     EKAT_REQUIRE(false, "Invalid aerosol mode index: " << m);
   };
-  PyObject *py_interstitial = _PyObject_New(&PyBaseObject_Type);
-  PyObject *py_n_i = create_python_column(prognostics.n_mode_i[m], host_view);
-  PyObject_SetAttrString(py_interstitial, "number_density", py_n_i);
+
+  if (!config.modes.contains(mode_names[m]))
+      return create_python_empty_mode(m);
+
+  const AerosolModeConfig &mode_config = config.modes.at(mode_names[m]);
+
+  std::vector<Real> zeros(mam4::nlev, 0.0);
+
+  PyObject *interstitial_dict = PyDict_New();
+  PyObject *py_n_i  = create_python_column(prognostics.n_mode_i[m], host_view);
+  PyObject *py_n_i0 = create_python_column(mode_config.interstitial.number_mixing_ratio);
+  PyDict_Set(interstitial_dict, "number_density", py_n_i);
+  PyDict_Set(interstitial_dict, "number_density0", py_n_i0);
   int num_species = mam4::AeroConfig::nspec_amode(m);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
+    std::string species_name = mam4::aero_id_str(a_id).c_str();
     PyObject *py_q_i =
         create_python_column(prognostics.q_aero_i[m][s], host_view);
-    std::string species_name = mam4::aero_id_str(a_id).c_str();
-    PyObject_SetAttrString(py_interstitial, species_name.c_str(), py_q_i);
+    PyObject *py_q_i0;
+    if (mode_config.interstitial.mass_mixing_ratios.contains(species_name)) {
+      py_q_i0 = create_python_column(mode_config.interstitial.mass_mixing_ratios.at(species_name));
+    } else {
+      py_q_i0 = create_python_column(zeros);
+    }
+    PyDict_Set(interstitial_dict, species_name.c_str(), py_q_i);
+    PyDict_Set(interstitial_dict, (species_name + "0").c_str(), py_q_i);
   }
-  PyObject_SetAttrString(py_mode, "interstitial", py_interstitial);
 
-  PyObject *py_cloudborne = _PyObject_New(&PyBaseObject_Type);
+  PyObject *cloudborne_dict = PyDict_New();
   PyObject *py_n_c = create_python_column(prognostics.n_mode_c[m], host_view);
-  PyObject_SetAttrString(py_cloudborne, "number_density", py_n_c);
+  PyObject *py_n_c0 = create_python_column(mode_config.cloudborne.number_mixing_ratio);
+  PyDict_Set(cloudborne_dict, "number_density", py_n_c);
+  PyDict_Set(cloudborne_dict, "number_density0", py_n_c0);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
-    PyObject *py_q_i =
-        create_python_column(prognostics.q_aero_c[m][s], host_view);
     std::string species_name = mam4::aero_id_str(a_id).c_str();
-    PyObject_SetAttrString(py_cloudborne, species_name.c_str(), py_q_i);
+    PyObject *py_q_c =
+        create_python_column(prognostics.q_aero_c[m][s], host_view);
+    PyObject *py_q_c0;
+    if (mode_config.cloudborne.mass_mixing_ratios.contains(species_name)) {
+      py_q_c0 =
+        create_python_column(mode_config.cloudborne.mass_mixing_ratios.at(species_name));
+    } else {
+      py_q_c0 = create_python_column(zeros);
+    }
+    PyDict_Set(cloudborne_dict, species_name.c_str(), py_q_c);
+    PyDict_Set(cloudborne_dict, (species_name + "0").c_str(), py_q_c);
   }
-  PyObject_SetAttrString(py_mode, "cloudborne", py_cloudborne);
 
-  return py_mode;
+  PyObject *dict = PyDict_New();
+  PyDict_Set(dict, "interstitial", PyState_FromDict(interstitial_dict));
+  PyDict_Set(dict, "cloudborne", PyState_FromDict(cloudborne_dict));
+  return PyState_FromDict(dict);
 }
 
-PyObject *create_python_gases(const mam4::Prognostics &prognostics,
+PyObject *create_python_gases(const GasConfig &config,
+                              const mam4::Prognostics &prognostics,
                               HostColumnView host_view) {
-  PyObject *py_gases = _PyObject_New(&PyBaseObject_Type);
   constexpr Py_ssize_t num_gases = mam4::AeroConfig::num_gas_ids();
+  PyObject *dict = PyDict_New();
   for (Py_ssize_t g = 0; g < num_gases; ++g) {
     static std::string gas_names[num_gases] = {
         "o3", "h2o2", "h2so4", "so2", "dms", "soag", // FIXME: ... right???
     };
     PyObject *py_gas = create_python_column(prognostics.q_gas[g], host_view);
-    PyObject_SetAttrString(py_gases, gas_names[g].c_str(), py_gas);
+    PyDict_Set(dict, gas_names[g].c_str(), py_gas);
   }
-  return py_gases;
+  return PyState_FromDict(dict);
 }
 
-PyObject *create_python_prognostics(const mam4::Prognostics &prognostics,
+PyObject *create_python_prognostics(const Config &config,
+                                    const mam4::Prognostics &prognostics,
                                     HostColumnView host_view) {
-  PyObject *py_progs = _PyObject_New(&PyBaseObject_Type);
   constexpr Py_ssize_t num_modes = mam4::AeroConfig::num_modes();
-  PyObject *modes = _PyObject_New(&PyBaseObject_Type);
+  PyObject *modes_dict = PyDict_New();
   for (Py_ssize_t m = 0; m < num_modes; ++m) {
-    static std::string mode_names[num_modes] = {
-        "accumulation",
-        "aitken",
-        "coarse",
-        "primary carbon",
-    };
     auto mode_index = (mam4::ModeIndex)m;
-    PyObject_SetAttrString(
-        modes, mode_names[m].c_str(),
-        create_python_mode(prognostics, mode_index, host_view));
+    PyDict_Set(modes_dict, mode_names[m].c_str(),
+        create_python_mode(config.aerosols, prognostics, mode_index, host_view));
   }
-  PyObject_SetAttrString(py_progs, "modes", modes);
-  PyObject_SetAttrString(py_progs, "gases",
-                         create_python_gases(prognostics, host_view));
-  return py_progs;
+  PyObject *progs_dict = PyDict_New();
+  PyDict_Set(progs_dict, "modes", PyState_FromDict(modes_dict));
+  PyDict_Set(progs_dict, "gases",
+                       create_python_gases(config.gases, prognostics, host_view));
+  return PyState_FromDict(progs_dict);
 }
 
 PyObject *create_python_diagnostics(const mam4::Diagnostics &diagnostics,
                                     HostColumnView host_view) {
-  PyObject *py_diags = _PyObject_New(&PyBaseObject_Type);
-  return py_diags;
+  PyObject *dict = PyDict_New();
+  return PyState_FromDict(dict);
 }
 
-PyObject *create_python_state(const State &state) {
+PyObject *create_python_state(const Config &config, const State &state) {
   auto host_view = create_host_column_view(mam4::nlev);
-  PyObject *py_state = _PyObject_New(&PyBaseObject_Type);
-  PyObject_SetAttrString(py_state, "atmosphere",
-                         create_python_atmosphere(state.atmosphere, host_view));
-  PyObject_SetAttrString(
-      py_state, "prognostics",
-      create_python_prognostics(state.prognostics, host_view));
-  PyObject_SetAttrString(
-      py_state, "diagnostics",
+  PyObject *state_dict = PyDict_New();
+  PyDict_Set(state_dict, "atmosphere",
+                       create_python_atmosphere(config.atmosphere, state.atmosphere, host_view));
+  PyDict_Set(state_dict, "prognostics",
+      create_python_prognostics(config, state.prognostics, host_view));
+  PyDict_Set(state_dict, "diagnostics",
       create_python_diagnostics(state.diagnostics, host_view));
-  return py_state;
+  return PyState_FromDict(state_dict);
 }
 
 } // anonymous namespace
@@ -920,7 +1090,7 @@ Config read_config(const std::string &filename) {
                                   locals, close_file);
   if (result == nullptr) {
     PyErr_Print();
-    EKAT_REQUIRE(false, "An error occurred while reading input.");
+    exit(-1);
   }
   Py_DECREF(result);
 
@@ -932,7 +1102,7 @@ Config read_config(const std::string &filename) {
 
 bool run_verification_checks(const Config &config, const State &state) {
   fprintf(stderr, "Running %zd verification checks:\n", config.verification.checks.size());
-  PyObject *py_state = create_python_state(state);
+  PyObject *py_state = create_python_state(config, state);
   size_t num_passed = 0, num_failed = 0, num_errored = 0;
   for (auto check : config.verification.checks) {
     const char *check_name = PyUnicode_AsUTF8(PyObject_GetAttrString(check, "__name__"));
@@ -966,7 +1136,6 @@ bool run_verification_checks(const Config &config, const State &state) {
     fprintf(stderr, "\t%zd ERRORed\n", num_errored);
   }
 
-  PyErr_Clear(); // FIXME: when we have everything else working, try removing this line
   return true;
 }
 

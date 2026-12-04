@@ -1,7 +1,8 @@
 message(STATUS "Configuring mam4xx box model")
 
 # Configure an appropriate Python interpreter for parsing input and running verification checks.
-find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
+# NOTE: Numpy is required!
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development NumPy)
 
 #-------------------------------------------------------------
 # Single Column model (Same # of vertical columns as library)
@@ -15,7 +16,7 @@ add_executable(mamscm
   run.cpp
   work_arrays.cpp
 )
-target_link_libraries(mamscm PUBLIC mam4xx Python3::Python)
+target_link_libraries(mamscm PUBLIC mam4xx Python3::NumPy Python3::Python)
 target_include_directories(mamscm PUBLIC
   ${EKAT_INCLUDE_DIRS}
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>
@@ -46,7 +47,7 @@ add_executable(mamboxx
   run.cpp
   work_arrays.cpp
 )
-target_link_libraries(mamboxx PUBLIC mam4xx Python3::Python)
+target_link_libraries(mamboxx PUBLIC mam4xx Python3::NumPy Python3::Python)
 target_include_directories(mamboxx PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/box>
   ${EKAT_INCLUDE_DIRS}
