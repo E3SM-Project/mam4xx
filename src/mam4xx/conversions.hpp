@@ -148,7 +148,7 @@ KOKKOS_INLINE_FUNCTION Real specific_humidity_from_vapor_mixing_ratio(Real qv) {
 KOKKOS_INLINE_FUNCTION Real vapor_saturation_pressure_magnus_ew(Real T) {
   static constexpr Real e0 = 610.94;      // Pa
   static constexpr Real exp_num = 17.625; // nondimensional
-  static constexpr Real exp_den = 234.04; // deg C
+  static constexpr Real exp_den = 243.04; // deg C
   const auto Tf = Constants::freezing_pt_h2o;
   const auto celsius_temp = T - Tf;
   return e0 * mam4::exp(exp_num * celsius_temp / (exp_den + celsius_temp));
