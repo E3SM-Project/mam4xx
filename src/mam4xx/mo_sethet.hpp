@@ -201,8 +201,8 @@ constexpr int get_work_len_sethet() {
   // work_len these variables:
   // t_factor, xk0_hno3, xk0_so2, so2_diss, xgas2, xgas3,
   // delz, xh2o2, xso2, xliq, rain, precip,
-  // xhen_h2o2, xhen_hno3, xhen_so2, tmp_hetrates
-  return 15 * nlev + gas_pcnst * nlev;
+  // xhen_h2o2, xhen_hno3, xhen_so2, zmid_km, tmp_hetrates
+  return 16 * nlev + gas_pcnst * nlev;
 }
 
 KOKKOS_INLINE_FUNCTION
@@ -545,6 +545,8 @@ void sethet(
   work_ptr += nlev;
   const auto xhen_so2 = View1D(work_ptr, nlev);
   work_ptr += nlev;
+  const auto zmid_km = View1D(work_ptr, nlev);
+  work_ptr += nlev;
   View2D tmp_hetrates = View2D(work_ptr, gas_pcnst, nlev);
   work_ptr += gas_pcnst * nlev;
 
@@ -561,8 +563,17 @@ void sethet(
   // index of total atm density in invariant array
   constexpr int indexm = mam4::gas_chemistry::indexm;
 
+  // atm.height is the midpoint height [m] above the surface, whereas
+  // sethet_detail expects zmid in [km] above sea level.
+  constexpr Real m2km = 1.0e-3;
+  const Real zsurf_m = phis * rga;
+  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int k) {
+    zmid_km(k) = m2km * (atm.height(k) + zsurf_m);
+  });
+  team.team_barrier();
+
   mo_sethet::sethet_detail(team, het_rates, rlat, atm.pressure,
-                           atm.height, // zmid,
+                           zmid_km, // zmid [km],
                            phis, atm.temperature,
                            cmfdqr,     //
                            prain,      //
