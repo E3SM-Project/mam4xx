@@ -643,7 +643,7 @@ void calc_org_matter_seasalt(
   // om_seasalt: mass fraction per size bin [unitless]
 
   // OMF maximum and minimum values -- max from Rinaldi et al. (2013)
-  // FIXME: BAD CONSTANT
+  // FIXME: BAD CONSTANT!
   constexpr Real omfrac_max = 0.78;
   constexpr Real liter_to_m3 = 1.0e-3;
 
