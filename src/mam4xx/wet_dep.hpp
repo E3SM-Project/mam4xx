@@ -665,13 +665,14 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
                 const Real cldt, const Real cldc, const Real cldvcu,
                 const Real cldvst, const Real sol_factb, const Real sol_facti,
                 const Real sol_factic, const int mam_prevap_resusp_optcc,
-                const bool is_strat_cloudborne, const Real scavcoef,
-                const Real f_act_conv, const Real tracer, const Real qqcw,
-                const Real precabs, const Real precabc, const Real scavabs,
-                const Real scavabc, const Real precabs_base,
+                const bool is_strat_cloudborne,
+                const bool disable_convective_belowcloud_scav,
+                const Real scavcoef, const Real f_act_conv, const Real tracer,
+                const Real qqcw, const Real precabs, const Real precabc,
+                const Real scavabs, const Real scavabc, const Real precabs_base,
                 const Real precabc_base, const Real precnums_base,
                 const Real precnumc_base, Real &scavt, Real &bcscavt,
-                Real &rcscavt, Real &rsscavt) {
+                Real &rcscavt, Real &rsscavt, Real &ccscavt) {
   // clang-format off
   // -----------------------------------------------------------------------
   //  Purpose:
@@ -718,6 +719,9 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
 
 
   in :: is_strat_cloudborne = true if tracer is stratiform-cloudborne aerosol; else false
+  in :: disable_convective_belowcloud_scav = true to turn off scavenging by convective
+        rain (srcc = finc = 0, which removes both its below-cloud and in-cloud parts)
+        and the corresponding convective resuspension (resusp_c = 0)
 
   in :: scavcoef ! Dana and Hales coefficient [1/mm]
   in :: f_act_conv ! [fraction] ! f_act_conv = conv-cloud activation fraction when is_strat_cloudborne==.false.; else 0.0
@@ -730,6 +734,7 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
   out :: bcscavt  ! below cloud, convective [kg/kg/s]
   out :: rcscavt  ! resuspension, convective [kg/kg/s]
   out :: rsscavt  ! resuspension, stratiform [kg/kg/s]
+  out :: ccscavt  ! scavenging by convective rain (in-cloud + below-cloud) [kg/kg/s]
   */
   // clang-format on
   // BAD CONSTANT
@@ -797,6 +802,11 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
   wetdep_scavenging(2, is_strat_cloudborne, deltat, fracp, precabc, cldvcu,
                     scavcoef, sol_factb, sol_factic, tracer_incu, tracer_mean,
                     srcc, finc);
+  if (disable_convective_belowcloud_scav) {
+    // turn off scavenging by convective rain
+    srcc = 0.0;
+    finc = 0.0;
+  }
 
   // now do the stratiform scavenging
 
@@ -843,6 +853,9 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
     resusp_c = fracev_cu * scavabc;
     resusp_s = fracev_st * scavabs;
   }
+  // turn off resuspension from convective rain
+  if (disable_convective_belowcloud_scav)
+    resusp_c = 0.0;
 
   // ****************** update scavengingfor output ***************
   scavt = 0.0; // scavenging tend at current  [kg/kg/s]
@@ -857,6 +870,10 @@ void wetdepa_v2(const Real deltat, const Real pdel, const Real cmfdqr,
     scavt = -srct + (fracev_st * scavabs + fracev_cu * scavabc) * gravit / pdel;
   else
     scavt = -srct + (resusp_s + resusp_c) * gravit / pdel;
+
+  // scavenging by convective rain (in-cloud + below-cloud), i.e. the convective
+  // part of -srct; zero when disable_convective_belowcloud_scav is true
+  ccscavt = -srcc * omsm;
 
   if (mam_prevap_resusp_optcc == 0) {
     bcscavt = -(srcc * (1 - finc)) * omsm + fracev_cu * scavabc * gravit / pdel;
@@ -1101,7 +1118,8 @@ void compute_q_tendencies(
     //     qqcw_sav,
     ConstColumnView pdel, const Real dt, const int jnummaswtr, const int jnv,
     const int mm, const int lphase, const int imode, const int lspec,
-    View2D workspace) {
+    const bool disable_convective_belowcloud_scav,
+    const View2D &conv_belowcloud_scav_tend, View2D workspace) {
 
   team.team_barrier();
   // clang-format off
@@ -1423,7 +1441,8 @@ void compute_q_tendencies(
       // below-cloud scavenging tendency [kg/kg/s]
       const Real src2 = (sol_factb[k] * cldvcu[k] * odds * tracer_mean) / dt;
       // total stratiform or convective scavenging
-      srcc[k] = src1 + src2;
+      // (zero when scavenging by convective rain is turned off)
+      srcc[k] = disable_convective_belowcloud_scav ? 0.0 : src1 + src2;
     });
   }
 
@@ -1695,6 +1714,8 @@ void compute_q_tendencies(
 
       // resuspension, stratiform [kg/kg/s]
       Real rsscavt = 0.0;
+      // scavenging by convective rain [kg/kg/s]
+      Real ccscavt = 0.0;
       // is_strat_cloudborne = true if tracer is
       // stratiform-cloudborne aerosol; else false
       const bool is_strat_cloudborne = false;
@@ -1705,20 +1726,25 @@ void compute_q_tendencies(
             dt, pdel[k], cmfdqr[k], evapc[k], dlf[k], conicw[k], prain[k],
             evapr[k], totcond[k], cldt[k], cldcu[k], cldvcu[k], cldvst[k],
             sol_factb[k], sol_facti[k], sol_factic[k], prevap_resusp_optcc,
-            is_strat_cloudborne, scavcoef, f_act_conv[k], tracer, qqcw_tmp,
-            precabs[k], precabc[k], scavabs[k], scavabc[k], precabs_base[k],
-            precabc_base[k], precnums_base[k], precnumc_base[k], scavt[k],
-            bcscavt[k], rcscavt[k], rsscavt);
+            is_strat_cloudborne, disable_convective_belowcloud_scav, scavcoef,
+            f_act_conv[k], tracer, qqcw_tmp, precabs[k], precabc[k], scavabs[k],
+            scavabc[k], precabs_base[k], precabc_base[k], precnums_base[k],
+            precnumc_base[k], scavt[k], bcscavt[k], rcscavt[k], rsscavt,
+            ccscavt);
       } else {
         wetdep::wetdepa_v2(
             dt, pdel[k], cmfdqr[k], evapc[k], dlf[k], conicw[k], prain[k],
             evapr[k], totcond[k], cldt[k], cldcu[k], cldvcu[k], cldvst[k],
             sol_factb[k], sol_facti[k], sol_factic[k], mam_prevap_resusp_optcc,
-            is_strat_cloudborne, scavcoef, f_act_conv[k], tracer, qqcw_tmp,
-            precabs[k], precabc[k], scavabs[k], scavabc[k], precabs_base[k],
-            precabc_base[k], precnums_base[k], precnumc_base[k], scavt[k],
-            bcscavt[k], rcscavt[k], rsscavt);
+            is_strat_cloudborne, disable_convective_belowcloud_scav, scavcoef,
+            f_act_conv[k], tracer, qqcw_tmp, precabs[k], precabc[k], scavabs[k],
+            scavabc[k], precabs_base[k], precabc_base[k], precnums_base[k],
+            precnumc_base[k], scavt[k], bcscavt[k], rcscavt[k], rsscavt,
+            ccscavt);
       }
+      // store the contribution of scavenging by convective rain to the
+      // interstitial tendency (diagnostic)
+      conv_belowcloud_scav_tend(mm, k) += ccscavt;
       // resuspension goes to coarse mode
       const bool update_dqdt = true;
       aero_model::calc_resusp_to_coarse(mm, update_dqdt, rcscavt[k], rsscavt,
@@ -1739,6 +1765,8 @@ void compute_q_tendencies(
 
       // resuspension, stratiform [kg/kg/s]
       Real rsscavt = 0.0;
+      // scavenging by convective rain [kg/kg/s]
+      Real ccscavt = 0.0;
       Real scavcoef = 0.0;
       if (jnv)
         scavcoef = (1 == jnv) ? scavcoefnum[k] : scavcoefvol[k];
@@ -1751,19 +1779,21 @@ void compute_q_tendencies(
             dt, pdel[k], cmfdqr[k], evapc[k], dlf[k], conicw[k], prain[k],
             evapr[k], totcond[k], cldt[k], cldcu[k], cldvcu[k], cldvst[k],
             sol_factb[k], sol_facti[k], sol_factic[k], prevap_resusp_optcc,
-            is_strat_cloudborne, scavcoef, f_act_conv[k], tracer, qqcw_tmp,
-            precabs[k], precabc[k], scavabs[k], scavabc[k], precabs_base[k],
-            precabc_base[k], precnums_base[k], precnumc_base[k], scavt[k],
-            bcscavt[k], rcscavt[k], rsscavt);
+            is_strat_cloudborne, disable_convective_belowcloud_scav, scavcoef,
+            f_act_conv[k], tracer, qqcw_tmp, precabs[k], precabc[k], scavabs[k],
+            scavabc[k], precabs_base[k], precabc_base[k], precnums_base[k],
+            precnumc_base[k], scavt[k], bcscavt[k], rcscavt[k], rsscavt,
+            ccscavt);
       } else {
         wetdep::wetdepa_v2(
             dt, pdel[k], cmfdqr[k], evapc[k], dlf[k], conicw[k], prain[k],
             evapr[k], totcond[k], cldt[k], cldcu[k], cldvcu[k], cldvst[k],
             sol_factb[k], sol_facti[k], sol_factic[k], mam_prevap_resusp_optcc,
-            is_strat_cloudborne, scavcoef, f_act_conv[k], tracer, qqcw_tmp,
-            precabs[k], precabc[k], scavabs[k], scavabc[k], precabs_base[k],
-            precabc_base[k], precnums_base[k], precnumc_base[k], scavt[k],
-            bcscavt[k], rcscavt[k], rsscavt);
+            is_strat_cloudborne, disable_convective_belowcloud_scav, scavcoef,
+            f_act_conv[k], tracer, qqcw_tmp, precabs[k], precabc[k], scavabs[k],
+            scavabc[k], precabs_base[k], precabc_base[k], precnums_base[k],
+            precnumc_base[k], scavt[k], bcscavt[k], rcscavt[k], rsscavt,
+            ccscavt);
       }
       // resuspension goes to coarse mode
       const bool update_dqdt = false;
@@ -1828,6 +1858,12 @@ void aero_model_wetdep(
     const Int1D &isprx,
     // output: convective aerosol wet deposition (interstitial) [kg/m2/s]
     const View1D &aerdepwetis_convproc,
+    // diagnostic outputs [kg/kg/s or #/kg/s], indexed (icnst, kk):
+    // contributions to the interstitial tendency of convective transport,
+    // in-cloud (in-updraft) wet removal in convproc, and scavenging by
+    // convective rain in wetdep
+    const View2D &conv_transport_tend, const View2D &conv_incloud_wetdep_tend,
+    const View2D &conv_belowcloud_scav_tend,
     // Convection parameters
     Kokkos::View<Real *>
         scratch1Dviews[ConvProc::Col1DViewInd::NumScratch], // Scratch arrays
@@ -1840,7 +1876,10 @@ void aero_model_wetdep(
     const int kbot,               // Cloud base level index
     const bool convproc_do_aer,   // Flag to process aerosols
     const bool convproc_do_gas,   // Flag to process gases
-    const int zm_activity,        // Deep convection activity flag (1/0)
+    // Switches to turn off convective transport, in-cloud wet removal and
+    // below-cloud scavenging (see ConvectiveFlags in convproc.hpp)
+    const ConvectiveFlags &convective_flags,
+    const int zm_activity, // Deep convection activity flag (1/0)
     const int species_class[aero_model::pcnst],       // Species classification
     const int mmtoo_prevap_resusp[aero_model::pcnst], // Resuspension mapping
     const AeroConfig &aero_config) {                  // Aerosol configuration
@@ -1984,6 +2023,15 @@ void aero_model_wetdep(
   wetdep::zero_values(team, aerdepwetis, pcnst);
   wetdep::zero_values(team, aerdepwetcw, pcnst);
   wetdep::zero_values(team, aerdepwetis_convproc, pcnst);
+  const int local_lev = mam4::nlev;
+  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, local_lev), [&](int kk) {
+    for (int icnst = 0; icnst < pcnst; ++icnst) {
+      conv_transport_tend(icnst, kk) = 0.0;
+      conv_incloud_wetdep_tend(icnst, kk) = 0.0;
+      conv_belowcloud_scav_tend(icnst, kk) = 0.0;
+    }
+  });
+  team.team_barrier();
 
   View2D qsrflx_mzaer2cnvpr(work_ptr, aero_model::pcnst, 2);
   work_ptr += aero_model::pcnst * 2;
@@ -2258,6 +2306,8 @@ void aero_model_wetdep(
                 ptend_q,
                 // inputs
                 pdel, dt, jnummaswtr, jnv, mm, lphase, imode, lspec,
+                convective_flags.disable_convective_belowcloud_scav,
+                conv_belowcloud_scav_tend,
                 // scratchspace
                 compute_q_tendencies_workspace);
             team.team_barrier();
@@ -2312,11 +2362,12 @@ void aero_model_wetdep(
     // Call ma_convproc_intr with data pointers
     convproc::ma_convproc_intr(
         team, aero_species, scratch1Dviews, convproc_do_aer, convproc_do_gas,
-        nlev, atm.temperature.data(), atm.pressure.data(), dpdry.data(), dt,
-        dp_frac.data(), icwmrdp.data(), rprddp.data(), evapcdp.data(),
-        dlf.data(), du.data(), eu.data(), ed.data(), dp.data(), ktop, kbot,
-        species_class, mmtoo_prevap_resusp, state_q, ptend_q, ptend_lq,
-        aerdepwetis_convproc_local);
+        convective_flags, nlev, atm.temperature.data(), atm.pressure.data(),
+        dpdry.data(), dt, dp_frac.data(), icwmrdp.data(), rprddp.data(),
+        evapcdp.data(), dlf.data(), du.data(), eu.data(), ed.data(), dp.data(),
+        ktop, kbot, species_class, mmtoo_prevap_resusp, state_q, ptend_q,
+        ptend_lq, aerdepwetis_convproc_local, conv_transport_tend,
+        conv_incloud_wetdep_tend);
     team.team_barrier();
     // Update aerdepwetis and save convproc contribution to output
     Kokkos::parallel_for(
