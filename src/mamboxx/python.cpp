@@ -659,7 +659,7 @@ static PyObject *PyStateGetAttro(PyObject *self, PyObject *attr) {
   PyState *state = (PyState*)self;
   // When a state's attribute is requested, forward the request to its dict.
   PyObject *attr_obj;
-  if (PyDict_GetItemRef(state->dict, attr, &attr_obj) < 0) { // NOTE: create a new ref
+  if (PyDict_GetItemRef(state->dict, attr, &attr_obj) < 0 || attr_obj == nullptr) { // NOTE: new ref
     PyErr_Format(PyExc_AttributeError, "%s object has no %s attribute",
         state->ob_base.ob_type->tp_name, PyUnicode_AsUTF8(attr));
     return nullptr;
@@ -980,7 +980,7 @@ PyObject *create_python_mode(const AerosolConfig &config,
   int num_species = mam4::AeroConfig::nspec_amode(m);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
-    std::string species_name = mam4::aero_id_str(a_id).c_str();
+    std::string species_name = mam4::aero_id_short_name(a_id).c_str();
     PyObject *py_q_i =
         create_python_column(prognostics.q_aero_i[m][s], host_view);
     PyObject *py_q_i0;
@@ -1000,7 +1000,7 @@ PyObject *create_python_mode(const AerosolConfig &config,
   PyDict_Set(cloudborne_dict, "number_density0", py_n_c0);
   for (int s = 0; s < num_species; ++s) {
     mam4::AeroId a_id = mam4::mode_aero_species(m, s);
-    std::string species_name = mam4::aero_id_str(a_id).c_str();
+    std::string species_name = mam4::aero_id_short_name(a_id).c_str();
     PyObject *py_q_c =
         create_python_column(prognostics.q_aero_c[m][s], host_view);
     PyObject *py_q_c0;
@@ -1116,9 +1116,7 @@ bool run_verification_checks(const Config &config, const State &state) {
       ++num_errored;
       continue;
     }
-    EKAT_REQUIRE(PyBool_Check(result),
-                 "verification check functions must all return True or False");
-    if (result == Py_True) {
+    if (PyObject_IsTrue(result)) {
       fprintf(stderr, "PASS\n");
       ++num_passed;
     } else {

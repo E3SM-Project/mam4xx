@@ -13,24 +13,24 @@
 def mixing_ratios_remain_invariant(state):
     import numpy as np
     modes = state.prognostics.modes
-    return np.all(modes.interstitial.accumulation.so4 == modes.interstitial.accumulation.so40) and \
-           np.all(modes.interstitial.accumulation.pom == modes.interstitial.accumulation.pom0) and \
-           np.all(modes.interstitial.accumulation.soa == modes.interstitial.accumulation.soa0) and \
-           np.all(modes.interstitial.accumulation.bc  == modes.interstitial.accumulation.bc0 ) and \
-           np.all(modes.interstitial.accumulation.dst == modes.interstitial.accumulation.dst0) and \
-           np.all(modes.interstitial.accumulation.ncl == modes.interstitial.accumulation.ncl0) and \
-           np.all(modes.interstitial.accumulation.mom == modes.interstitial.accumulation.mom0)
+    return np.all(modes.accumulation.interstitial.so4 == modes.accumulation.interstitial.so40) and \
+           np.all(modes.accumulation.interstitial.pom == modes.accumulation.interstitial.pom0) and \
+           np.all(modes.accumulation.interstitial.soa == modes.accumulation.interstitial.soa0) and \
+           np.all(modes.accumulation.interstitial.bc  == modes.accumulation.interstitial.bc0 ) and \
+           np.all(modes.accumulation.interstitial.dst == modes.accumulation.interstitial.dst0) and \
+           np.all(modes.accumulation.interstitial.nacl == modes.accumulation.interstitial.nacl0) and \
+           np.all(modes.accumulation.interstitial.mom == modes.accumulation.interstitial.mom0)
 
 def mixing_ratios_remain_uniform(state):
     import numpy as np
     modes = state.prognostics.modes
-    return np.all(modes.accumulation.so4 == modes.accumulation.so4[0]) and \
-           np.all(modes.accumulation.pom == modes.accumulation.pom[0]) and \
-           np.all(modes.accumulation.soa == modes.accumulation.soa[0]) and \
-           np.all(modes.accumulation.bc  == modes.accumulation.bc[0] ) and \
-           np.all(modes.accumulation.dst == modes.accumulation.dst[0]) and \
-           np.all(modes.accumulation.ncl == modes.accumulation.nc[0]) and \
-           np.all(modes.accumulation.mom == modes.accumulation.mom[0])
+    return np.all(modes.accumulation.interstitial.so4 == modes.accumulation.interstitial.so4[0]) and \
+           np.all(modes.accumulation.interstitial.pom == modes.accumulation.interstitial.pom[0]) and \
+           np.all(modes.accumulation.interstitial.soa == modes.accumulation.interstitial.soa[0]) and \
+           np.all(modes.accumulation.interstitial.bc  == modes.accumulation.interstitial.bc[0] ) and \
+           np.all(modes.accumulation.interstitial.dst == modes.accumulation.interstitial.dst[0]) and \
+           np.all(modes.accumulation.interstitial.nacl == modes.accumulation.interstitial.nacl[0]) and \
+           np.all(modes.accumulation.interstitial.mom == modes.accumulation.interstitial.mom[0])
 
 
 #-------------------------
