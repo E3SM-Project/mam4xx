@@ -23,8 +23,7 @@ void get_input(const Input &input, const std::string &name, const int size,
 }
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::aero_model::pcnst],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   EKAT_ASSERT(host.size() == rows * cols);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
@@ -32,8 +31,8 @@ void get_input(const Input &input, const std::string &name, const int rows,
                                                        cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    for (int j = 0, n = 0; j < cols; ++j)
-      for (int i = 0; i < rows; ++i, ++n)
+    for (int i = 0, n = 0; i < rows; ++i)
+      for (int j = 0; j < cols; ++j, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -44,13 +43,12 @@ void get_input(const Input &input, const std::string &name, const int rows,
 }
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                                   Kokkos::MemoryUnmanaged> &dev) {
+                const Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host.resize(rows * cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
-  for (int i = 0, n = 0; i < rows; ++i)
-    for (int j = 0; j < cols; ++j, ++n)
+  for (int j = 0, n = 0; j < cols; ++j)
+    for (int i = 0; i < rows; ++i, ++n)
       host[n] = host_view(i, j);
   output.set(name, host);
 }
@@ -63,8 +61,7 @@ void initialize_tmr_array(Ensemble *ensemble) {
     const int nlev = 72;
     const int pcnst_extd = mam4::ConvProc::pcnst_extd;
     const int pcnst = mam4::aero_model::pcnst;
-    using Kokko2DView =
-        Kokkos::View<Real *[pcnst_extd], Kokkos::MemoryUnmanaged>;
+    using Kokko2DView = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>;
     // Fetch ensemble parameters
     EKAT_ASSERT(pcnst_extd == input.get("pcnst_extd"));
     EKAT_ASSERT(pcnst == input.get("ncnst"));
@@ -73,19 +70,19 @@ void initialize_tmr_array(Ensemble *ensemble) {
     std::vector<Real> doconvproc_extd_host, q_i_host, gath_host, chat_host,
         conu_host, cond_host;
     mam4::ColumnView doconvproc_extd_dev;
-    Kokkos::View<Real *[pcnst], Kokkos::MemoryUnmanaged> q_i_dev;
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> q_i_dev;
     get_input(input, "doconvproc_extd", pcnst_extd, doconvproc_extd_host,
               doconvproc_extd_dev);
-    get_input(input, "q_i", nlev, pcnst, q_i_host, q_i_dev);
+    get_input(input, "q_i", pcnst, nlev, q_i_host, q_i_dev);
 
     auto col_view = mam4::validation::create_column_view(pcnst_extd * nlev);
-    Kokko2DView gath_dev(col_view.data(), nlev, pcnst_extd);
+    Kokko2DView gath_dev(col_view.data(), pcnst_extd, nlev);
     col_view = mam4::validation::create_column_view(pcnst_extd * (nlev + 1));
-    Kokko2DView chat_dev(col_view.data(), nlev + 1, pcnst_extd);
+    Kokko2DView chat_dev(col_view.data(), pcnst_extd, nlev + 1);
     col_view = mam4::validation::create_column_view(pcnst_extd * (nlev + 1));
-    Kokko2DView conu_dev(col_view.data(), nlev + 1, pcnst_extd);
+    Kokko2DView conu_dev(col_view.data(), pcnst_extd, nlev + 1);
     col_view = mam4::validation::create_column_view(pcnst_extd * (nlev + 1));
-    Kokko2DView cond_dev(col_view.data(), nlev + 1, pcnst_extd);
+    Kokko2DView cond_dev(col_view.data(), pcnst_extd, nlev + 1);
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
@@ -97,9 +94,9 @@ void initialize_tmr_array(Ensemble *ensemble) {
               chat_dev, conu_dev, cond_dev);
         });
     // Check case of iflux_method == 2 which is not part of the e3sm tests.
-    set_output(output, "const", nlev, pcnst_extd, gath_host, gath_dev);
-    set_output(output, "chat", nlev + 1, pcnst_extd, chat_host, chat_dev);
-    set_output(output, "conu", nlev + 1, pcnst_extd, conu_host, conu_dev);
-    set_output(output, "cond", nlev + 1, pcnst_extd, cond_host, cond_dev);
+    set_output(output, "const", pcnst_extd, nlev, gath_host, gath_dev);
+    set_output(output, "chat", pcnst_extd, nlev + 1, chat_host, chat_dev);
+    set_output(output, "conu", pcnst_extd, nlev + 1, conu_host, conu_dev);
+    set_output(output, "cond", pcnst_extd, nlev + 1, cond_host, cond_dev);
   });
 }

@@ -90,20 +90,26 @@ void get_input(const Input &input, const std::string &name, const int rows,
   host = input.get_array(name);
   dev = View2D(name, rows, cols);
   EKAT_ASSERT(host.size() == rows * cols);
-  mam4::validation::convert_1d_vector_to_2d_view_device(host, dev);
+  std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
+  for (int i = 0, n = 0; i < rows; ++i)
+    for (int j = 0; j < cols; ++j, ++n)
+      matrix[i][j] = host[n];
+  auto host_view = Kokkos::create_mirror_view(dev);
+  for (int i = 0; i < rows; ++i)
+    for (int j = 0; j < cols; ++j)
+      host_view(i, j) = matrix[i][j];
+  Kokkos::deep_copy(dev, host_view);
 }
 
-template <int COLS>
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real *[COLS]> &dev) {
+                const Kokkos::View<Real **> &dev) {
   host.resize(rows * cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
-  for (int j = 0, n = 0; j < cols; ++j)
-    for (int i = 0; i < rows; ++i, ++n) {
+  for (int i = 0, n = 0; i < rows; ++i)
+    for (int j = 0; j < cols; ++j, ++n)
       host[n] = host_view(i, j);
-    }
   output.set(name, host);
 }
 } // namespace
@@ -168,7 +174,7 @@ void ma_convproc_tend(Ensemble *ensemble) {
     // Fetch 2D input arrays
     std::vector<Real> qnew_host;
     View2D qnew_dev;
-    get_input(input, "qnew", nlev, pcnst, qnew_host, qnew_dev);
+    get_input(input, "qnew", pcnst, nlev, qnew_host, qnew_dev);
 
     // Fetch boolean/integer inputs
     {
@@ -187,8 +193,8 @@ void ma_convproc_tend(Ensemble *ensemble) {
     }
 
     // Allocate output arrays on device
-    Kokkos::View<Real *[pcnst]> dqdt_dev("dqdt", nlev, pcnst);
-    Kokkos::View<Real *[nsrflx]> qsrflx_dev("qsrflx", pcnst, nsrflx);
+    Kokkos::View<Real **> dqdt_dev("dqdt", pcnst, nlev);
+    Kokkos::View<Real **> qsrflx_dev("qsrflx", pcnst, nsrflx);
     Kokkos::View<Real *> scalars_dev("scalars", 3);
 
     // Initialize output arrays to zero
@@ -205,7 +211,7 @@ void ma_convproc_tend(Ensemble *ensemble) {
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
-          Real dqdt[nlev][pcnst], qsrflx[pcnst][nsrflx];
+          Real dqdt[pcnst][nlev], qsrflx[pcnst][nsrflx];
           int species_class[pcnst];
           bool doconvproc[pcnst];
           for (int i = 0; i < pcnst; ++i) {
@@ -216,14 +222,14 @@ void ma_convproc_tend(Ensemble *ensemble) {
           // Initialize output arrays
           for (int i = 0; i < nlev; ++i)
             for (int j = 0; j < pcnst; ++j)
-              dqdt[i][j] = 0.0;
+              dqdt[j][i] = 0.0;
           for (int i = 0; i < pcnst; ++i)
             for (int j = 0; j < nsrflx; ++j)
               qsrflx[i][j] = 0.0;
 
           // Create view from stack array for dqdt
           auto dqdt_view = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(
-              &dqdt[0][0], nlev, pcnst);
+              &dqdt[0][0], pcnst, nlev);
 
           Real xx_mfup_max, xx_wcldbase;
           int xx_kcldbase;
@@ -238,7 +244,7 @@ void ma_convproc_tend(Ensemble *ensemble) {
           // Copy results back to device
           for (int i = 0; i < nlev; ++i) {
             for (int j = 0; j < pcnst; ++j) {
-              dqdt_dev(i, j) = dqdt_view(i, j);
+              dqdt_dev(j, i) = dqdt_view(j, i);
             }
           }
           for (int i = 0; i < pcnst; ++i) {
@@ -254,8 +260,16 @@ void ma_convproc_tend(Ensemble *ensemble) {
     Kokkos::fence();
 
     // Copy results back to host
-    set_output(output, "dqdt", nlev, pcnst, dqdt_host, dqdt_dev);
-    set_output(output, "qsrflx", pcnst, nsrflx, qsrflx_host, qsrflx_dev);
+    set_output(output, "dqdt", pcnst, nlev, dqdt_host, dqdt_dev);
+    {
+      qsrflx_host.resize(pcnst * nsrflx);
+      auto host_view = Kokkos::create_mirror_view(qsrflx_dev);
+      Kokkos::deep_copy(host_view, qsrflx_dev);
+      for (int j = 0, n = 0; j < nsrflx; ++j)
+        for (int i = 0; i < pcnst; ++i, ++n)
+          qsrflx_host[n] = host_view(i, j);
+      output.set("qsrflx", qsrflx_host);
+    }
 
     Real xx_mfup_max_host, xx_wcldbase_host;
     int xx_kcldbase_host;

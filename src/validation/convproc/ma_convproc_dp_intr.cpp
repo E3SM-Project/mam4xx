@@ -78,10 +78,9 @@ void get_input(const Input &input, const std::string &name, const int size,
     host_view[n] = host[n];
   Kokkos::deep_copy(dev, host_view);
 }
-template <int COLS>
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real *[COLS], Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
   dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
@@ -89,8 +88,8 @@ void get_input(const Input &input, const std::string &name, const int rows,
   EKAT_ASSERT(host.size() == rows * cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    for (int j = 0, n = 0; j < cols; ++j)
-      for (int i = 0; i < rows; ++i, ++n)
+    for (int i = 0, n = 0; i < rows; ++i)
+      for (int j = 0; j < cols; ++j, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -109,6 +108,17 @@ void set_output(Output &output, const std::string &name, const int rows,
     for (int i = 0; i < rows; ++i, ++n) {
       host[n] = host_view(i, j);
     }
+  output.set(name, host);
+}
+void set_output_rev(Output &output, const std::string &name, const int rows,
+                    const int cols, std::vector<Real> &host,
+                    const Kokkos::View<Real **> &dev) {
+  host.resize(rows * cols);
+  auto host_view = Kokkos::create_mirror_view(dev);
+  Kokkos::deep_copy(host_view, dev);
+  for (int i = 0, n = 0; i < rows; ++i)
+    for (int j = 0; j < cols; ++j, ++n)
+      host[n] = host_view(i, j);
   output.set(name, host);
 }
 } // namespace
@@ -159,15 +169,15 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
         ed_dev, dp_dev, dpdry_dev, cldfrac_dev, icwmr_dev, rprd_dev, evapc_dev,
         doconvproc_dev, species_class_dev;
 
-    Kokkos::View<Real *[pcnst]> dqdt_dev("dqdt", nlev, pcnst);
+    Kokkos::View<Real **> dqdt_dev("dqdt", pcnst, nlev);
     Kokkos::View<bool *> dotend_dev("dotend", pcnst);
-    Kokkos::View<Real *[nsrflx]> qsrflx_dev("qsrflx", pcnst, nsrflx);
-    Kokkos::View<Real *[pcnst], Kokkos::MemoryUnmanaged> qnew_dev;
+    Kokkos::View<Real **> qsrflx_dev("qsrflx", pcnst, nsrflx);
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> qnew_dev;
 
     get_input(input, "state_pdeldry", nlev, dpdry_host, dpdry_dev);
     get_input(input, "state_t", nlev, temperature_host, temperature_dev);
     get_input(input, "state_pmid", nlev, pmid_host, pmid_dev);
-    get_input(input, "qnew", nlev, pcnst, qnew_host, qnew_dev);
+    get_input(input, "qnew", pcnst, nlev, qnew_host, qnew_dev);
     get_input(input, "dp_frac", nlev, cldfrac_host, cldfrac_dev);
     get_input(input, "icwmrdp", nlev, icwmr_host, icwmr_dev);
     get_input(input, "rprddp", nlev, rprd_host, rprd_dev);
@@ -189,7 +199,7 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
     Kokkos::parallel_for(
         team_policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
-          Real dqdt[nlev][pcnst], qsrflx[pcnst][nsrflx];
+          Real dqdt[pcnst][nlev], qsrflx[pcnst][nsrflx];
           int species_class[pcnst];
           bool dotend[pcnst];
           for (int i = 0; i < pcnst; ++i) {
@@ -198,7 +208,7 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
           for (int i = 0; i < nlev; ++i)
             dpdry_dev[i] /= 100;
           auto dqdt_view = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(
-              &dqdt[0][0], nlev, pcnst);
+              &dqdt[0][0], pcnst, nlev);
           const bool convproc_do_aer = true;
           const bool convproc_do_gas = true;
           mam4::convproc::ma_convproc_dp_intr(
@@ -210,7 +220,7 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
 
           for (int i = 0; i < nlev; ++i) {
             for (int j = 0; j < pcnst; ++j) {
-              dqdt_dev(i, j) = dqdt_view(i, j);
+              dqdt_dev(j, i) = dqdt_view(j, i);
             }
           }
           for (int i = 0; i < pcnst; ++i) {
@@ -223,7 +233,7 @@ void ma_convproc_dp_intr(Ensemble *ensemble) {
           }
         });
     Kokkos::fence();
-    set_output(output, "dqdt", nlev, pcnst, dqdt_host, dqdt_dev);
+    set_output_rev(output, "dqdt", pcnst, nlev, dqdt_host, dqdt_dev);
     set_output(output, "qsrflx", pcnst, nsrflx, qsrflx_host, qsrflx_dev);
     {
       std::vector<Real> host(pcnst);

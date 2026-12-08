@@ -774,18 +774,15 @@ ma_precpprod(const Real rprd, const Real dpdry,
 }
 // =========================================================================================
 KOKKOS_INLINE_FUNCTION
-void ma_precpevap_convproc(const ThreadTeam &team, const int ktop,
-                           const int nlev, Const_Kokkos_2D_View dcondt_wetdep,
-                           const ConstColumnView &rprd,
-                           const ConstColumnView &evapc,
-                           const ConstColumnView &dpdry,
-                           const bool doconvproc_extd[ConvProc::pcnst_extd],
-                           const int species_class[aero_model::pcnst],
-                           const int mmtoo_prevap_resusp[aero_model::pcnst],
-			   ColumnView x_ratio,
-                           ColumnView wd_flux, Kokkos_2D_View dcondt_prevap,
-                           Kokkos_2D_View dcondt_prevap_hist,
-                           Kokkos_2D_View dcondt) {
+void ma_precpevap_convproc(
+    const ThreadTeam &team, const int ktop, const int nlev,
+    Const_Kokkos_2D_View dcondt_wetdep, const ConstColumnView &rprd,
+    const ConstColumnView &evapc, const ConstColumnView &dpdry,
+    const bool doconvproc_extd[ConvProc::pcnst_extd],
+    const int species_class[aero_model::pcnst],
+    const int mmtoo_prevap_resusp[aero_model::pcnst], ColumnView x_ratio,
+    ColumnView wd_flux, Kokkos_2D_View dcondt_prevap,
+    Kokkos_2D_View dcondt_prevap_hist, Kokkos_2D_View dcondt) {
   // clang-format off
   // -----------------------------------------------------------------------
   //
@@ -908,7 +905,8 @@ void ma_precpevap_convproc(const ThreadTeam &team, const int ktop,
     auto dcondt_wetdep_sub = Kokkos::subview(dcondt_wetdep, Kokkos::ALL(), kk);
     auto dcondt_sub = Kokkos::subview(dcondt, Kokkos::ALL(), kk);
     auto dcondt_prevap_sub = Kokkos::subview(dcondt_prevap, Kokkos::ALL(), kk);
-    auto dcondt_prevap_hist_sub = Kokkos::subview(dcondt_prevap_hist, Kokkos::ALL(),kk);
+    auto dcondt_prevap_hist_sub =
+        Kokkos::subview(dcondt_prevap_hist, Kokkos::ALL(), kk);
 
     ma_precpprod(rprd[kk], dpdry[kk], doconvproc_extd, x_ratio[kk],
                  species_class, mmtoo_prevap_resusp, wd_flux, dcondt_wetdep_sub,
@@ -2515,23 +2513,21 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
 
 // =========================================================================================
 template <typename SubView, typename ConstSubView>
-KOKKOS_INLINE_FUNCTION void
-ma_convproc_dp_intr(const ThreadTeam &team, const AeroSpeciesView &aero_species,
-                    const Kokkos::View<Real *>
-                        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-                    const bool convproc_do_aer, const bool convproc_do_gas,
-                    const int nlev, const ConstColumnView &temperature,
-                    const ConstColumnView &pmid, const ConstColumnView &dpdry,
-                    const Real dt, const ConstColumnView &cldfrac,
-                    const ConstColumnView &icwmr, const ConstColumnView &rprddp,
-                    const ConstColumnView &evapcdp, const ConstColumnView &du,
-                    const ConstColumnView &eu, const ConstColumnView &ed,
-                    const ConstColumnView &dp, const int ktop, const int kbot,
-                    ConstSubView qnew,
-                    const int species_class[/* aero_model::pcnst */],
-                    const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
-                    SubView dqdt, Real qsrflx[/* aero_model::pcnst */][nsrflx],
-                    bool dotend[aero_model::pcnst]) {
+KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
+    const ThreadTeam &team, const AeroSpeciesView &aero_species,
+    const Kokkos::View<Real *>
+        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
+    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const ConstColumnView &temperature, const ConstColumnView &pmid,
+    const ConstColumnView &dpdry, const Real dt, const ConstColumnView &cldfrac,
+    const ConstColumnView &icwmr, const ConstColumnView &rprddp,
+    const ConstColumnView &evapcdp, const ConstColumnView &du,
+    const ConstColumnView &eu, const ConstColumnView &ed,
+    const ConstColumnView &dp, const int ktop, const int kbot,
+    ConstSubView qnew, const int species_class[/* aero_model::pcnst */],
+    const int mmtoo_prevap_resusp[/* aero_model::pcnst */], SubView dqdt,
+    Real qsrflx[/* aero_model::pcnst */][nsrflx],
+    bool dotend[aero_model::pcnst]) {
 
   // clang-format off
   // -----------------------------------------------------------------------

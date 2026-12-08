@@ -24,18 +24,16 @@ void get_input(const Input &input, const std::string &name, const int size,
 }
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
-  dev = Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                     Kokkos::MemoryUnmanaged>(col_view.data(), rows, cols);
+  dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
+                                                       cols);
   EKAT_ASSERT(host.size() == rows * cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    // Row Major layout
-    for (int i = 0, n = 0; i < rows; ++i)
-      for (int j = 0; j < cols; ++j, ++n)
+    for (int j = 0, n = 0; j < cols; ++j)
+      for (int i = 0; i < rows; ++i, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -45,12 +43,11 @@ void get_input(const Input &input, const std::string &name, const int rows,
   }
 }
 void get_input(const int rows, const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host.resize(rows * cols, 0);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
-  dev = Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                     Kokkos::MemoryUnmanaged>(col_view.data(), rows, cols);
+  dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
+                                                       cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   for (int i = 0; i < rows; ++i)
     for (int j = 0; j < cols; ++j)
@@ -59,12 +56,11 @@ void get_input(const int rows, const int cols, std::vector<Real> &host,
 }
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                                   Kokkos::MemoryUnmanaged> &dev) {
+                const Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
-  for (int i = 0, n = 0; i < rows; ++i)
-    for (int j = 0; j < cols; ++j, ++n)
+  for (int j = 0, n = 0; j < cols; ++j)
+    for (int i = 0; i < rows; ++i, ++n)
       host[n] = host_view(i, j);
   output.set(name, host);
 }
@@ -87,23 +83,22 @@ void ma_precpevap_convproc(Ensemble *ensemble) {
         doconvproc_extd_host, species_class_host, mmtoo_prevap_resusp_host;
     mam4::ColumnView rprd_dev, evapc_dev, dpdry_i_dev, doconvproc_extd_dev,
         species_class_dev, mmtoo_prevap_resusp_dev;
-    Kokkos::View<Real * [mam4::ConvProc::pcnst_extd], Kokkos::MemoryUnmanaged>
-        dcondt_dev, dcondt_prevap_dev, dcondt_prevap_hist_dev,
-        dcondt_wetdep_dev;
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> dcondt_dev,
+        dcondt_prevap_dev, dcondt_prevap_hist_dev, dcondt_wetdep_dev;
     get_input(input, "rprd", nlev, rprd_host, rprd_dev);
     get_input(input, "evapc", nlev, evapc_host, evapc_dev);
     get_input(input, "dpdry_i", nlev, dpdry_i_host, dpdry_i_dev);
-    get_input(input, "dcondt_wetdep", nlev, pcnst_extd, dcondt_wetdep_host,
+    get_input(input, "dcondt_wetdep", pcnst_extd, nlev, dcondt_wetdep_host,
               dcondt_wetdep_dev);
-    get_input(nlev, pcnst_extd, dcondt_prevap_host, dcondt_prevap_dev);
-    get_input(nlev, pcnst_extd, dcondt_prevap_hist_host,
+    get_input(pcnst_extd, nlev, dcondt_prevap_host, dcondt_prevap_dev);
+    get_input(pcnst_extd, nlev, dcondt_prevap_hist_host,
               dcondt_prevap_hist_dev);
 
     get_input(input, "species_class", mam4::aero_model::pcnst,
               species_class_host, species_class_dev);
     get_input(input, "doconvproc_extd", pcnst_extd, doconvproc_extd_host,
               doconvproc_extd_dev);
-    get_input(input, "dcondt", nlev, pcnst_extd, dcondt_host, dcondt_dev);
+    get_input(input, "dcondt", pcnst_extd, nlev, dcondt_host, dcondt_dev);
     get_input(input, "mmtoo_prevap_resusp", mam4::aero_model::pcnst,
               mmtoo_prevap_resusp_host, mmtoo_prevap_resusp_dev);
     mam4::ColumnView wd_flux =
@@ -128,10 +123,10 @@ void ma_precpevap_convproc(Ensemble *ensemble) {
               x_ratio, wd_flux, dcondt_prevap_dev, dcondt_prevap_hist_dev,
               dcondt_dev);
         });
-    set_output(output, "dcondt", nlev, pcnst_extd, dcondt_host, dcondt_dev);
-    set_output(output, "dcondt_prevap", nlev, pcnst_extd, dcondt_prevap_host,
+    set_output(output, "dcondt", pcnst_extd, nlev, dcondt_host, dcondt_dev);
+    set_output(output, "dcondt_prevap", pcnst_extd, nlev, dcondt_prevap_host,
                dcondt_prevap_dev);
-    set_output(output, "dcondt_prevap_hist", nlev, pcnst_extd,
+    set_output(output, "dcondt_prevap_hist", pcnst_extd, nlev,
                dcondt_prevap_hist_host, dcondt_prevap_hist_dev);
   });
 }

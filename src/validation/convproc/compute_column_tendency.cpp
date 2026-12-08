@@ -24,13 +24,13 @@ void get_input(const Input &input, const std::string &name, const int rows,
                Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
-  dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows, cols);
+  dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
+                                                       cols);
   EKAT_ASSERT(host.size() == rows * cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    // Row Major layout
-    for (int i = 0, n = 0; i < rows; ++i)
-      for (int j = 0; j < cols; ++j, ++n)
+    for (int j = 0, n = 0; j < cols; ++j)
+      for (int i = 0; i < rows; ++i, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -73,19 +73,19 @@ void compute_column_tendency(Ensemble *ensemble) {
     std::vector<Real> dconudt_activa_host, dconudt_wetdep_host,
         dcondt_resusp_host, dcondt_prevap_host, dcondt_prevap_hist_host,
         fa_u_host, dpdry_i_host;
-    Kokkos::View<Real **, Kokkos::MemoryUnmanaged>
-        dconudt_activa_dev, dconudt_wetdep_dev, dcondt_resusp_dev,
-        dcondt_prevap_dev, dcondt_prevap_hist_dev;
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> dconudt_activa_dev,
+        dconudt_wetdep_dev, dcondt_resusp_dev, dcondt_prevap_dev,
+        dcondt_prevap_hist_dev;
     mam4::ColumnView fa_u_dev, dpdry_i_dev;
-    get_input(input, "dconudt_activa", nlevp, pcnst_extd, dconudt_activa_host,
+    get_input(input, "dconudt_activa", pcnst_extd, nlevp, dconudt_activa_host,
               dconudt_activa_dev);
-    get_input(input, "dconudt_wetdep", nlevp, pcnst_extd, dconudt_wetdep_host,
+    get_input(input, "dconudt_wetdep", pcnst_extd, nlevp, dconudt_wetdep_host,
               dconudt_wetdep_dev);
-    get_input(input, "dcondt_resusp", nlev, pcnst_extd, dcondt_resusp_host,
+    get_input(input, "dcondt_resusp", pcnst_extd, nlev, dcondt_resusp_host,
               dcondt_resusp_dev);
-    get_input(input, "dcondt_prevap", nlev, pcnst_extd, dcondt_prevap_host,
+    get_input(input, "dcondt_prevap", pcnst_extd, nlev, dcondt_prevap_host,
               dcondt_prevap_dev);
-    get_input(input, "dcondt_prevap_hist", nlev, pcnst_extd,
+    get_input(input, "dcondt_prevap_hist", pcnst_extd, nlev,
               dcondt_prevap_hist_host, dcondt_prevap_hist_dev);
     get_input(input, "fa_u", nlev, fa_u_host, fa_u_dev);
     get_input(input, "dpdry_i", nlev, dpdry_i_host, dpdry_i_dev);

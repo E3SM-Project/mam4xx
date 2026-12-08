@@ -23,8 +23,7 @@ void get_input(const Input &input, const std::string &name, const int size,
 }
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   EKAT_ASSERT(host.size() == rows * cols);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
@@ -32,9 +31,8 @@ void get_input(const Input &input, const std::string &name, const int rows,
                                                        cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    // Col Major layout
-    for (int i = 0, n = 0; i < rows; ++i)
-      for (int j = 0; j < cols; ++j, ++n)
+    for (int j = 0, n = 0; j < cols; ++j)
+      for (int i = 0; i < rows; ++i, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -45,13 +43,12 @@ void get_input(const Input &input, const std::string &name, const int rows,
 }
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                                   Kokkos::MemoryUnmanaged> &dev) {
+                const Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host.resize(rows * cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
-  for (int i = 0, n = 0; i < rows; ++i)
-    for (int j = 0; j < cols; ++j, ++n)
+  for (int j = 0, n = 0; j < cols; ++j)
+    for (int i = 0; i < rows; ++i, ++n)
       host[n] = host_view(i, j);
   output.set(name, host);
 }
@@ -73,15 +70,14 @@ void compute_downdraft_mixing_ratio(Ensemble *ensemble) {
     std::vector<Real> doconvproc_extd_host, md_i_host, eddp_host, gath_host,
         cond_host;
     mam4::ColumnView doconvproc_extd_dev, md_i_dev, eddp_dev;
-    Kokkos::View<Real *[pcnst_extd], Kokkos::MemoryUnmanaged> gath_dev,
-        cond_dev;
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> gath_dev, cond_dev;
 
     get_input(input, "doconvproc_extd", pcnst_extd, doconvproc_extd_host,
               doconvproc_extd_dev);
     get_input(input, "md_i", nlev + 1, md_i_host, md_i_dev);
     get_input(input, "eddp", nlev, eddp_host, eddp_dev);
-    get_input(input, "const", nlev, pcnst_extd, gath_host, gath_dev);
-    get_input(input, "cond", nlev + 1, pcnst_extd, cond_host, cond_dev);
+    get_input(input, "const", pcnst_extd, nlev, gath_host, gath_dev);
+    get_input(input, "cond", pcnst_extd, nlev + 1, cond_host, cond_dev);
 
     auto team_policy = mam4::ThreadTeamPolicy(1u, 1u);
     Kokkos::parallel_for(
@@ -93,6 +89,6 @@ void compute_downdraft_mixing_ratio(Ensemble *ensemble) {
               team, doconvproc_extd, ktop, kbot, md_i_dev, eddp_dev, gath_dev,
               cond_dev);
         });
-    set_output(output, "cond", nlev + 1, pcnst_extd, cond_host, cond_dev);
+    set_output(output, "cond", pcnst_extd, nlev + 1, cond_host, cond_dev);
   });
 }

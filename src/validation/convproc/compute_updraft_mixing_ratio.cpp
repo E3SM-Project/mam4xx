@@ -23,18 +23,16 @@ void get_input(const Input &input, const std::string &name, const int size,
 }
 void get_input(const Input &input, const std::string &name, const int rows,
                const int cols, std::vector<Real> &host,
-               Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                            Kokkos::MemoryUnmanaged> &dev) {
+               Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host = input.get_array(name);
   EKAT_ASSERT(host.size() == rows * cols);
   mam4::ColumnView col_view = mam4::validation::create_column_view(rows * cols);
-  dev = Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                     Kokkos::MemoryUnmanaged>(col_view.data(), rows, cols);
+  dev = Kokkos::View<Real **, Kokkos::MemoryUnmanaged>(col_view.data(), rows,
+                                                       cols);
   {
     std::vector<std::vector<Real>> matrix(rows, std::vector<Real>(cols));
-    // Col Major layout
-    for (int i = 0, n = 0; i < rows; ++i)
-      for (int j = 0; j < cols; ++j, ++n)
+    for (int j = 0, n = 0; j < cols; ++j)
+      for (int i = 0; i < rows; ++i, ++n)
         matrix[i][j] = host[n];
     auto host_view = Kokkos::create_mirror_view(dev);
     for (int i = 0; i < rows; ++i)
@@ -54,13 +52,12 @@ void set_output(Output &output, const std::string &name, const int rows,
 }
 void set_output(Output &output, const std::string &name, const int rows,
                 const int cols, std::vector<Real> &host,
-                const Kokkos::View<Real * [mam4::ConvProc::pcnst_extd],
-                                   Kokkos::MemoryUnmanaged> &dev) {
+                const Kokkos::View<Real **, Kokkos::MemoryUnmanaged> &dev) {
   host.resize(rows * cols);
   auto host_view = Kokkos::create_mirror_view(dev);
   Kokkos::deep_copy(host_view, dev);
-  for (int i = 0, n = 0; i < rows; ++i)
-    for (int j = 0; j < cols; ++j, ++n)
+  for (int j = 0, n = 0; j < cols; ++j)
+    for (int i = 0; i < rows; ++i, ++n)
       host[n] = host_view(i, j);
   output.set(name, host);
 }
@@ -105,8 +102,8 @@ void compute_updraft_mixing_ratio(Ensemble *ensemble) {
     mam4::ColumnView doconvproc_extd_dev, dp_i_dev, dpdry_i_dev, cldfrac_dev,
         rhoair_i_dev, zmagl_dev, mu_i_dev, eudp_dev, temperature_dev,
         aqfrac_dev, icwmr_dev, rprd_dev, fa_u_dev, scalars_dev;
-    Kokkos::View<Real *[pcnst_extd], Kokkos::MemoryUnmanaged> gath_dev,
-        dconudt_wetdep_dev, dconudt_activa_dev, conu_dev;
+    Kokkos::View<Real **, Kokkos::MemoryUnmanaged> gath_dev, dconudt_wetdep_dev,
+        dconudt_activa_dev, conu_dev;
 
     get_input(input, "doconvproc_extd", pcnst_extd, doconvproc_extd_host,
               doconvproc_extd_dev);
@@ -122,13 +119,13 @@ void compute_updraft_mixing_ratio(Ensemble *ensemble) {
     get_input(input, "icwmr", nlev, icwmr_host, icwmr_dev);
     get_input(input, "rprd", nlev, rprd_host, rprd_dev);
 
-    get_input(input, "const", nlev, pcnst_extd, gath_host, gath_dev);
-    get_input(input, "conu", nlev + 1, pcnst_extd, conu_host, conu_dev);
+    get_input(input, "const", pcnst_extd, nlev, gath_host, gath_dev);
+    get_input(input, "conu", pcnst_extd, nlev + 1, conu_host, conu_dev);
 
     get_input(input, "fa_u", nlev, fa_u_host, fa_u_dev);
-    get_input(input, "dconudt_wetdep", nlev + 1, pcnst_extd,
+    get_input(input, "dconudt_wetdep", pcnst_extd, nlev + 1,
               dconudt_wetdep_host, dconudt_wetdep_dev);
-    get_input(input, "dconudt_activa", nlev + 1, pcnst_extd,
+    get_input(input, "dconudt_activa", pcnst_extd, nlev + 1,
               dconudt_activa_host, dconudt_activa_dev);
 
     scalars_dev = mam4::validation::create_column_view(2);
@@ -159,9 +156,9 @@ void compute_updraft_mixing_ratio(Ensemble *ensemble) {
           scalars_dev(0) = wcldbase;
           scalars_dev(1) = kcldbase;
         });
-    set_output(output, "dconudt_wetdep", nlev + 1, pcnst_extd,
+    set_output(output, "dconudt_wetdep", pcnst_extd, nlev + 1,
                dconudt_wetdep_host, dconudt_wetdep_dev);
-    set_output(output, "dconudt_activa", nlev + 1, pcnst_extd,
+    set_output(output, "dconudt_activa", pcnst_extd, nlev + 1,
                dconudt_activa_host, dconudt_activa_dev);
     set_output(output, "fa_u", nlev, fa_u_host, fa_u_dev);
     {
