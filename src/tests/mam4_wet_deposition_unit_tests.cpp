@@ -576,3 +576,62 @@ TEST_CASE("stratiform mass and convective number resuspension controls",
     CHECK(convective(1) == Approx(expected));
   }
 }
+
+TEST_CASE("convective raindrop number uses convective rainshaft area",
+          "[mam4_wet_deposition_process]") {
+  using namespace mam4;
+  using wetdep::View1D;
+  using wetdep::View2D;
+  constexpr int column_levels = 4;
+  constexpr int ntracers = mam4::pcnst;
+  constexpr int coarse = static_cast<int>(ModeIndex::Coarse);
+  constexpr Real rain_flux = 1e-4;
+  const Real conv_area = GENERATE(Real(0.20), Real(0.005));
+  const Real strat_area = GENERATE(Real(0), Real(0.35));
+  CAPTURE(conv_area, strat_area);
+
+  View1D pdel("pdel", column_levels), zero("zero", column_levels),
+      rain("rain", column_levels),
+      cldvcu("cldvcu", column_levels), cldvst("cldvst", column_levels),
+      activation("activation", column_levels), scavt("scavt", column_levels),
+      bcscavt("bcscavt", column_levels), rcscavt("rcscavt", column_levels);
+  View2D state("state", column_levels, ntracers),
+      qqcw("qqcw", column_levels, ntracers),
+      ptend("ptend", column_levels, ntracers),
+      transfer("transfer", column_levels, ntracers),
+      conv_scav("conv_scav", ntracers, column_levels),
+      workspace("workspace", 14, column_levels);
+  Kokkos::deep_copy(pdel, Constants::gravity);
+  Kokkos::parallel_for(
+      "initialize rainshaft area test", 1, KOKKOS_LAMBDA(int) {
+        rain(0) = rain_flux;
+        cldvcu(0) = Real(0.40);
+        cldvcu(1) = conv_area;
+        cldvst(1) = strat_area;
+      });
+
+  Kokkos::parallel_for(
+      "compute rainshaft number flux", ThreadTeamPolicy(1, 1),
+      KOKKOS_LAMBDA(const ThreadTeam &team) {
+        const int lspec = num_species_mode(coarse);
+        constexpr int phase = 1;
+        int tracer, scavenging_index, species_type;
+        aero_model::index_ordering(lspec, coarse, phase, tracer,
+                                   scavenging_index, species_type);
+        wetdep::compute_q_tendencies(
+            team, column_levels, activation, zero, zero, zero, zero, zero,
+            zero, rain, zero, zero, zero, zero, zero, zero, zero, zero, cldvst,
+            cldvcu, zero, zero, zero, scavt, bcscavt, rcscavt, transfer, state,
+            qqcw, ptend, pdel, Real(1), species_type, scavenging_index, tracer,
+            phase, coarse, lspec, false, conv_scav, workspace);
+      });
+
+  const auto result =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), workspace);
+  const Real area = mam4::max(conv_area, Real(0.01));
+  const Real expected =
+      area * wetdep::flux_precnum_vs_flux_prec_mpln(rain_flux / area, 2);
+  constexpr int conv_number_flux_row = 11; // precnumc_base
+  REQUIRE(expected > 0);
+  CHECK(result(conv_number_flux_row, 1) == Approx(expected).epsilon(1e-6));
+}

@@ -1366,7 +1366,7 @@ void compute_q_tendencies(
       } else if (precabc_base[k + 1] > precabc_base_tmp[k]) {
         // note - calc rainshaft number flux from rainshaft water flux,
         // then multiply by rainshaft area to get grid-average number flux
-        const Real arainx = mam4::max(cldvst[k + 1], small_value_2);
+        const Real arainx = mam4::max(cldvcu[k + 1], small_value_2);
         const Real evap = arainx * flux_precnum_vs_flux_prec_mpln(
                                        precabc_base[k + 1] / arainx, 2);
         precnumc_base[k + 1] = mam4::max(0.0, evap);
