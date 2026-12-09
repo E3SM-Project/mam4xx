@@ -1606,60 +1606,15 @@ void compute_q_tendencies(
   team.team_barrier();
   if (mam_prevap_resusp_optcc >= 100) {
     if (mam_prevap_resusp_optcc <= 130) {
-      View1D x_ratio = ekat::subview(workspace, 9);
-      Kokkos::parallel_for(Kokkos::TeamThreadRange(team, nlev),
-                           [&](int k) { x_ratio[k] = 0.0; });
-      team.team_barrier();
-      Kokkos::parallel_for(Kokkos::TeamThreadRange(team, nlev), [&](int k) {
-        constexpr Real small_value_30 = 1.e-30; // BAD CONSTANT
-        if (precabc[k] < small_value_30) {
-        } else if (evapr[k] <= 0.0) {
-        } else {
-          const int is_st_cu = 2;
-          // update aerosol resuspension
-          // fraction of precabx and precabx_base
-          const Real u_old =
-              utils::min_max_bound(0.0, 1.0, precabc[k] / precabc_base[k]);
-          // fraction after calling function *_resusp_vs_fprec_evap_mpln
-          // non-linear resuspension of aerosol mass
-          Real x_old =
-              1.0 - faer_resusp_vs_fprec_evap_mpln(1.0 - u_old, is_st_cu);
-          x_old = utils::min_max_bound(0.0, 1.0, x_old);
-          if (small_value_30 <= x_old) {
-            // fraction of precabx and precabx_base
-            Real u_new =
-                utils::min_max_bound(0.0, 1.0, precabc[k] / precabc_base[k]);
-            u_new = mam4::min(u_new, u_old);
-            // non-linear resuspension of aerosol mass
-            Real x_new =
-                1.0 - faer_resusp_vs_fprec_evap_mpln(1.0 - u_new, is_st_cu);
-            x_new = utils::min_max_bound(0.0, 1.0, x_new);
-            x_new = mam4::min(x_new, x_old);
-            x_ratio[k] = utils::min_max_bound(0.0, 1.0, x_new / x_old);
-          }
-        }
-      });
-      View1D tmpc = ekat::subview(workspace, 1);
-      Kokkos::parallel_for(Kokkos::TeamThreadRange(team, nlev), [&](int k) {
-        const Real gravit = Constants::gravity;
-        tmpc[k] = mam4::max(0.0, srcc[k] * pdel[k] / gravit);
-      });
-      team.team_barrier();
       Kokkos::single(Kokkos::PerTeam(team), [=]() {
         for (int k = 0; k < nlev - 1; ++k) {
-          constexpr Real small_value_30 = 1.e-30; // BAD CONSTANT
-          Real scavabc_tmp = 0.0;
-          if (precabc[k] < small_value_30) {
-            scavabc_tmp = 0.0;
-          } else if (evapr[k] <= 0.0) {
-            // no evap so no resuspension
-            scavabc_tmp = scavabc[k];
-          } else {
-            // aerosol mass resuspension
-            scavabc_tmp = mam4::max(0.0, scavabc[k] * x_ratio[k]);
-          }
-          scavabc_tmp = mam4::max(0.0, scavabc_tmp + tmpc[k]);
-          scavabc[k + 1] = scavabc_tmp;
+          // Deduct the same resuspension that wetdepa_v2 returns to the air.
+          const Real resusp_c = wetdep_resusp(
+              2, mam_prevap_resusp_optcc, pdel[k], evapc[k], precabc[k],
+              precabc_base[k], scavabc[k], precnumc_base[k]);
+          const Real scavenged =
+              mam4::max(0.0, srcc[k] * pdel[k] / Constants::gravity);
+          scavabc[k + 1] = scavabc[k] - resusp_c + scavenged;
         }
       });
     } else { // 130 < mam_prevap_resusp_optcc

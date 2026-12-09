@@ -11,6 +11,7 @@
 #include <ekat_type_traits.hpp>
 
 #include <catch2/catch.hpp>
+#include <limits>
 
 using mam4::Real;
 
@@ -413,4 +414,92 @@ TEST_CASE("fprecn_resusp_vs_fprec_evap_mpln(", "mam4_wet_deposition_process") {
   EKAT_KERNEL_REQUIRE(err < 1.0e-6);
 }
 });
+}
+
+TEST_CASE("convective aerosol resuspension conserves column mass",
+          "[mam4_wet_deposition_process]") {
+  using namespace mam4;
+  using wetdep::View1D;
+  using wetdep::View2D;
+  constexpr int nlev = 4;
+  constexpr Real dt = 1;
+  constexpr Real rain_rate = 1e-4;
+  constexpr Real scavenged = 1e-6;
+  constexpr int source_mode = static_cast<int>(ModeIndex::Accumulation);
+  constexpr int coarse_mode = static_cast<int>(ModeIndex::Coarse);
+  const int source = aero_model::lmassptr_amode(0, source_mode);
+  const int receiver = aero_model::mmtoo_prevap_resusp(source);
+  REQUIRE(receiver == aero_model::lmassptr_amode(2, coarse_mode));
+
+  const Real first_evaporation = GENERATE(0.0, 0.5, 1.0);
+  const bool finish_evaporation = GENERATE(false, true);
+  const bool disable_convection = GENERATE(false, true);
+  CAPTURE(first_evaporation, finish_evaporation, disable_convection);
+
+  View1D pdel("pdel", nlev), zero("zero", nlev), rain("rain", nlev),
+      evap("evap", nlev), cloud("cloud", nlev), activation("activation", nlev),
+      scavt("scavt", nlev), bcscavt("bcscavt", nlev), rcscavt("rcscavt", nlev);
+  View2D state("state", nlev, pcnst), qqcw("qqcw", nlev, pcnst),
+      ptend("ptend", nlev, pcnst), transfer("transfer", nlev, pcnst),
+      conv_scav("conv_scav", pcnst, nlev), workspace("workspace", 14, nlev),
+      budget("budget", nlev, 3);
+  Kokkos::deep_copy(pdel, Constants::gravity);
+  Kokkos::deep_copy(activation, Real(1));
+  Kokkos::parallel_for(
+      "initialize convective resuspension column", 1, KOKKOS_LAMBDA(int) {
+        rain(0) = rain_rate;
+        cloud(0) = 1;
+        state(0, source) = scavenged;
+        evap(1) = rain_rate * first_evaporation;
+        if (finish_evaporation)
+          evap(2) = rain_rate * (1 - first_evaporation);
+      });
+  Kokkos::parallel_for(
+      "convective resuspension column", ThreadTeamPolicy(1, Kokkos::AUTO),
+      KOKKOS_LAMBDA(const ThreadTeam &team) {
+        wetdep::compute_q_tendencies(
+            team, nlev, activation, zero, zero, zero, zero, zero, zero, rain,
+            zero, evap, zero, zero, zero, cloud, cloud, zero, zero, cloud, zero,
+            activation, zero, scavt, bcscavt, rcscavt, transfer, state, qqcw,
+            ptend, pdel, dt, 1, 2, source, 1, source_mode, 0,
+            disable_convection, conv_scav, workspace);
+        Kokkos::parallel_for(Kokkos::TeamThreadRange(team, nlev), [&](int k) {
+          budget(k, 0) = scavt(k) * pdel(k) / Constants::gravity;
+          budget(k, 1) = rcscavt(k) * pdel(k) / Constants::gravity;
+        });
+        team.team_barrier();
+        wetdep::compute_q_tendencies(
+            team, nlev, activation, zero, zero, zero, zero, zero, zero, rain,
+            zero, evap, zero, zero, zero, cloud, cloud, zero, zero, cloud, zero,
+            activation, zero, scavt, bcscavt, rcscavt, transfer, state, qqcw,
+            ptend, pdel, dt, 1, 2, receiver, 1, coarse_mode, 2,
+            disable_convection, conv_scav, workspace);
+        Kokkos::parallel_for(Kokkos::TeamThreadRange(team, nlev), [&](int k) {
+          budget(k, 2) = scavt(k) * pdel(k) / Constants::gravity;
+        });
+      });
+
+  const auto flux = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),
+                                                        budget);
+  const Real removed = disable_convection ? 0 : scavenged;
+  const Real surviving_fraction =
+      first_evaporation == 1
+          ? 0
+          : 1 - wetdep::faer_resusp_vs_fprec_evap_mpln(first_evaporation, 2);
+  const Real first_return = removed * (1 - surviving_fraction);
+  const Real second_return =
+      finish_evaporation ? removed * surviving_fraction : 0;
+  const Real surface_flux = removed - first_return - second_return;
+  const Real expected_return[nlev] = {0, first_return, second_return, 0};
+  const Real tolerance = 64 * std::numeric_limits<Real>::epsilon() * scavenged;
+
+  REQUIRE(flux(0, 0) == Approx(-removed).margin(tolerance));
+  Real net_flux = 0;
+  for (int k = 0; k < nlev; ++k) {
+    CAPTURE(k);
+    CHECK(flux(k, 1) == Approx(expected_return[k]).margin(tolerance));
+    CHECK(flux(k, 2) == Approx(expected_return[k]).margin(tolerance));
+    net_flux += flux(k, 0) + flux(k, 2);
+  }
+  CHECK(net_flux == Approx(-surface_flux).margin(tolerance));
 }
