@@ -415,6 +415,53 @@ portion of the cell. A saved chemistry increment must therefore not be added
 again as an independent source. The detailed exchange and nucleation
 parameterizations are outside this chapter's scope.
 
+### Sulfur updates across the EAMxx atmosphere step
+
+The chemistry in this chapter runs inside one EAMxx process,
+`mam_aero_microphysics`. Other processes update the same nine sulfur
+tracers: DMS, SO₂, H₂SO₄, interstitial sulfate (`so4_a1`–`so4_a3`), and
+cloud-borne sulfate (`so4_c1`–`so4_c3`). To close a sulfur budget, or to
+trace a sulfate change to its cause, you must account for every one of
+these processes. The figure shows them for one EAMxx configuration.
+
+![EAMxx processes in run order. Dynamics (homme) declares six sulfur tracers through its tracers group. In physics, mam_constituent_fluxes declares all nine; in the mac_aero_mic group, run 12 times per step, SHOC declares the three sulfur gases through its turbulence group and mam4_aci declares all nine. mam4_wetscav, mam4_optics, mam_aero_microphysics and mam_dry_deposition each declare all nine. mam_srf_online_emissions and mam_aero_microphysics write constituent_fluxes, which mam_constituent_fluxes applies on the next step.](../figures/sulfur-process-dag.png)
+
+*Processes in one EAMxx atmosphere step, in run order (bold arrows), for an
+F2010-EAMxx-MAM4xx ne30pg2 L72 case. The fill colour shows how each process
+declares the nine sulfur tracers in EAMxx's field-dependency graph. Dark
+orange means they are computed fields, light orange means they are written
+through a field group, and grey means they are not declared. Each box also
+lists the flux and diagnostic fields the process computes. Dashed red arrows
+show `constituent_fluxes`: it is written late in one step and applied by
+`mam_constituent_fluxes` early in the next. The provenance is in
+[Appendix B](#appendix-b-source-map-and-provenance), and the editable
+Graphviz source is
+[sulfur-process-dag.dot](../figures/sulfur-process-dag.dot).*
+
+Keep four points in mind when reading the figure:
+
+- **Declared access is not activity.** The graph records which fields a
+  process declares it computes. A process can appear as a sulfur writer even
+  where its tendency for some tracers is zero or negligible. For example,
+  `mam4_optics` and `mam4_wetscav` declare the sulfur gases as computed
+  fields.
+- **Two processes write through field groups.** Dynamics (`homme`) advects
+  DMS, SO₂, H₂SO₄, and `so4_a1`–`so4_a3` through its `tracers` group. The
+  cloud-borne sulfate fields are not in that group. SHOC mixes only the
+  three sulfur gases, through `turbulence_advected_tracers`.
+- **Some processes are subcycled.** The `mac_aero_mic` group (`tms`, `shoc`,
+  `cld_fraction`, `mam4_aci`, `p3`) runs 12 times per physics step in this
+  case. The count is a configuration setting.
+- **Surface fluxes lag by one step.** `mam_srf_online_emissions` and
+  `mam_aero_microphysics` write `constituent_fluxes` after
+  `mam_constituent_fluxes` has applied it. The fluxes they compute therefore
+  reach the tracers on the next step. In the build that produced the figure,
+  `mam_aero_microphysics` subtracts its gas dry-deposition flux from
+  `constituent_fluxes`. That sink therefore also acts one step late, through
+  `mam_constituent_fluxes`, and not through `mam_dry_deposition`.
+
+The five-stage sequence listed above runs entirely within box 12.
+
 ## Sulfur bookkeeping
 
 Each DMS, SO₂, H₂SO₄, and sulfate unit contains one sulfur atom. The R5
@@ -552,6 +599,20 @@ which records MAM4xx submodule revision
 [`b8a1c3cef3060de4817e1f07538e89494b930eef`](https://github.com/E3SM-Project/mam4xx/commit/b8a1c3cef3060de4817e1f07538e89494b930eef).
 These separately inspected revisions are not presented as a tested combination.
 
+The EAMxx process figure comes from a different build. EAMxx wrote the
+field-dependency graph (`scream_atm_initProc_dag.dot`, written when the
+dependency-graph output option is enabled) at initialization of a run of the
+test build for [E3SM PR #8889](https://github.com/E3SM-Project/E3SM/pull/8889)
+(E3SM `d275d56716`, MAM4xx `0be254ee`, a revision not published upstream).
+A helper script outside this repository reduced the graph to one box per
+process. The physics and `mac_aero_mic` grouping was set by hand from the
+case's `atm_procs_list`. The figure shows declared field access in that one
+configuration; it is not a measured budget. Other configurations may use a
+different process list or subcycle count. The one-step lag of the gas
+dry-deposition flux was read in that build's
+`eamxx_mam_microphysics_process_functions.cpp`. It was not checked at E3SM
+`aee833b4`.
+
 | Concept / equations | Source and principal routines |
 |---|---|
 | Species mapping, yields, conversion masses, gas balances (1, 3–4, 15) | [gas_chem_mechanism.hpp](https://github.com/E3SM-Project/mam4xx/blob/e0bccc7f73f8d36d1e1b6c269f4841cacda361bd/src/mam4xx/gas_chem_mechanism.hpp): `adv_mass`, `adjrxt`, `imp_prod_loss`, `indprd` |
@@ -606,3 +667,4 @@ history must be checked against the actual NetCDF input tables.
 |---|---|---|
 | 2026-10-12 | Codex | Create the first sulfur chemistry Theory Guide chapter from the existing design; recheck source equations and coupling, redraw the conceptual pathways, and retain explicit evidence limits and pending scientific review. |
 | 2026-10-13 | Codex | Address chapter review: distinguish sulfate mass and air-basis conventions; add acidity and droplet-uptake closures and verified literature; define terminology, consolidate qualifications, and move coefficients and source details into appendices. |
+| 2026-12-08 | Claude (Opus 5.5) | Add the EAMxx sulfur process figure (from an E3SM PR #8889 test-build dependency graph) with notes on declared access, group writers, subcycling, and the one-step `constituent_fluxes` lag; record its provenance in Appendix B. |

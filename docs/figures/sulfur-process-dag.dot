@@ -1,0 +1,41 @@
+digraph sulfur {
+  rankdir=TB; nodesep=0.25; ranksep=0.3; fontname="Helvetica";
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+  n0 [label=<<b>0. SurfaceCouplingImporter</b>>, fillcolor="#eeeeee"];
+  n1 [label=<<b>1. homme</b><br/>writes 6 S tracers via group <i>tracers</i>>, fillcolor="#f7d9a8"];
+  n14 [label=<<b>14. SurfaceCouplingExporter</b>>, fillcolor="#eeeeee"];
+  subgraph cluster_physics { label="physics"; style=rounded; color="#555555";
+    n2 [label=<<b>2. mam_constituent_fluxes</b><br/>writes 9 S tracers>, fillcolor="#f4a259"];
+    subgraph cluster_mac { label="mac_aero_mic (12 subcycles per step)"; style="rounded,dashed";
+    n3 [label=<<b>3. tms</b>>, fillcolor="#eeeeee"];
+    n4 [label=<<b>4. shoc</b><br/>writes 3 S tracers via group <i>turbulence_advected_tracers</i>>, fillcolor="#f7d9a8"];
+    n5 [label=<<b>5. cld_fraction</b>>, fillcolor="#eeeeee"];
+    n6 [label=<<b>6. mam4_aci</b><br/>writes 9 S tracers>, fillcolor="#f4a259"];
+    n7 [label=<<b>7. p3</b>>, fillcolor="#eeeeee"];
+    }
+    n8 [label=<<b>8. mam4_wetscav</b><br/>writes 9 S tracers<br/>computes <i>aerdepwetis</i><br/>computes <i>aerdepwetcw</i>>, fillcolor="#f4a259"];
+    n9 [label=<<b>9. mam4_optics</b><br/>writes 9 S tracers>, fillcolor="#f4a259"];
+    n10 [label=<<b>10. rrtmgp</b>>, fillcolor="#eeeeee"];
+    n11 [label=<<b>11. mam_srf_online_emissions</b><br/>computes <i>constituent_fluxes</i>>, fillcolor="#eeeeee"];
+    n12 [label=<<b>12. mam_aero_microphysics</b><br/>writes 9 S tracers<br/>computes <i>constituent_fluxes</i><br/>computes <i>mam4_external_forcing</i><br/>computes <i>dqdt_so4_aqueous_chemistry</i><br/>computes <i>dqdt_h2so4_uptake</i><br/>computes <i>mam4_gas_dry_deposition_flux</i>>, fillcolor="#f4a259"];
+    n13 [label=<<b>13. mam_dry_deposition</b><br/>writes 9 S tracers<br/>computes <i>deposition_flux_of_cloud_borne_aerosols</i><br/>computes <i>deposition_flux_of_interstitial_aerosols</i>>, fillcolor="#f4a259"];
+  }
+  n0 -> n1 [penwidth=2];
+  n1 -> n2 [penwidth=2];
+  n2 -> n3 [penwidth=2];
+  n3 -> n4 [penwidth=2];
+  n4 -> n5 [penwidth=2];
+  n5 -> n6 [penwidth=2];
+  n6 -> n7 [penwidth=2];
+  n7 -> n8 [penwidth=2];
+  n8 -> n9 [penwidth=2];
+  n9 -> n10 [penwidth=2];
+  n10 -> n11 [penwidth=2];
+  n11 -> n12 [penwidth=2];
+  n12 -> n13 [penwidth=2];
+  n13 -> n14 [penwidth=2];
+  n11 -> n2 [style=dashed, color="#c0392b", constraint=false, label="constituent_fluxes\n(applied next step)", fontcolor="#c0392b"];
+  n12 -> n2 [style=dashed, color="#c0392b", constraint=false, label="constituent_fluxes\n(applied next step)", fontcolor="#c0392b"];
+  legend [shape=plaintext, style="", label=<<table border="0" cellborder="1" cellspacing="0"><tr><td bgcolor="#f4a259">writes the S tracers directly</td></tr><tr><td bgcolor="#f7d9a8">writes them through a field group</td></tr><tr><td bgcolor="#eeeeee">does not write S tracers</td></tr><tr><td>bold arrows: execution order (node id)</td></tr></table>>];
+}
