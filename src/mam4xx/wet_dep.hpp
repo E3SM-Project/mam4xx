@@ -1306,6 +1306,7 @@ void compute_q_tendencies(
     precabc_base_tmp[k] = 0.0;
   });
 
+  team.team_barrier();
   if (mam_prevap_resusp_optcc >= 100) {
     View1D bndd = ekat::subview(workspace, 2);
     Kokkos::single(Kokkos::PerTeam(team), [=]() {

@@ -10,8 +10,10 @@
 #include <ekat_logger.hpp>
 #include <ekat_type_traits.hpp>
 
+#include <algorithm>
 #include <catch2/catch.hpp>
 #include <limits>
+#include <type_traits>
 
 using mam4::Real;
 
@@ -434,7 +436,15 @@ TEST_CASE("convective aerosol resuspension conserves column mass",
   const Real first_evaporation = GENERATE(0.0, 0.5, 1.0);
   const bool finish_evaporation = GENERATE(false, true);
   const bool disable_convection = GENERATE(false, true);
-  CAPTURE(first_evaporation, finish_evaporation, disable_convection);
+  const bool zero_convective_input = GENERATE(false, true);
+  CAPTURE(first_evaporation, finish_evaporation, disable_convection,
+          zero_convective_input);
+  int team_size = 1;
+#ifdef KOKKOS_ENABLE_OPENMP
+  if (std::is_same<mam4::DeviceType::ExeSpace, Kokkos::OpenMP>::value) {
+    team_size = std::min(4, Kokkos::OpenMP().concurrency());
+  }
+#endif
 
   View1D pdel("pdel", nlev), zero("zero", nlev), rain("rain", nlev),
       evap("evap", nlev), cloud("cloud", nlev), activation("activation", nlev),
@@ -447,15 +457,18 @@ TEST_CASE("convective aerosol resuspension conserves column mass",
   Kokkos::deep_copy(activation, Real(1));
   Kokkos::parallel_for(
       "initialize convective resuspension column", 1, KOKKOS_LAMBDA(int) {
-        rain(0) = rain_rate;
+        rain(0) = zero_convective_input ? 0 : rain_rate;
         cloud(0) = 1;
         state(0, source) = scavenged;
-        evap(1) = rain_rate * first_evaporation;
-        if (finish_evaporation)
-          evap(2) = rain_rate * (1 - first_evaporation);
+        if (!zero_convective_input) {
+          evap(1) = rain_rate * first_evaporation;
+          if (finish_evaporation) {
+            evap(2) = rain_rate * (1 - first_evaporation);
+          }
+        }
       });
   Kokkos::parallel_for(
-      "convective resuspension column", ThreadTeamPolicy(1, Kokkos::AUTO),
+      "convective resuspension column", ThreadTeamPolicy(1, team_size),
       KOKKOS_LAMBDA(const ThreadTeam &team) {
         wetdep::compute_q_tendencies(
             team, nlev, activation, zero, zero, zero, zero, zero, zero, rain,
@@ -479,9 +492,10 @@ TEST_CASE("convective aerosol resuspension conserves column mass",
         });
       });
 
-  const auto flux = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),
-                                                        budget);
-  const Real removed = disable_convection ? 0 : scavenged;
+  const auto flux =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), budget);
+  const Real removed =
+      disable_convection || zero_convective_input ? 0 : scavenged;
   const Real surviving_fraction =
       first_evaporation == 1
           ? 0
@@ -502,4 +516,63 @@ TEST_CASE("convective aerosol resuspension conserves column mass",
     net_flux += flux(k, 0) + flux(k, 2);
   }
   CHECK(net_flux == Approx(-surface_flux).margin(tolerance));
+}
+
+TEST_CASE("stratiform mass and convective number resuspension controls",
+          "[mam4_wet_deposition_process]") {
+  using namespace mam4;
+  using wetdep::View1D;
+  using wetdep::View2D;
+  constexpr int nlev = 3;
+  constexpr Real rain_rate = 1e-4;
+  constexpr Real aerosol_mass = 1e-6;
+  constexpr int coarse_mode = static_cast<int>(ModeIndex::Coarse);
+  const bool stratiform = GENERATE(false, true);
+  const int tracer = stratiform ? aero_model::lmassptr_amode(2, coarse_mode)
+                                : aero_model::numptr_amode(coarse_mode);
+  View1D pdel("pdel", nlev), zero("zero", nlev), rain("rain", nlev),
+      evap("evap", nlev), soluble("soluble", nlev), scavt("scavt", nlev),
+      bcscavt("bcscavt", nlev), rcscavt("rcscavt", nlev);
+  View2D state("state", nlev, pcnst), qqcw("qqcw", nlev, pcnst),
+      ptend("ptend", nlev, pcnst), transfer("transfer", nlev, pcnst),
+      conv_scav("conv_scav", pcnst, nlev), workspace("workspace", 14, nlev);
+  Kokkos::deep_copy(pdel, Constants::gravity);
+  Kokkos::deep_copy(soluble, Real(1));
+  Kokkos::parallel_for(
+      "initialize control", 1, KOKKOS_LAMBDA(int) {
+        rain(0) = rain_rate;
+        evap(1) = rain_rate;
+        if (stratiform) {
+          qqcw(0, tracer) = aerosol_mass;
+        }
+      });
+  Kokkos::parallel_for(
+      "resuspension control", ThreadTeamPolicy(1, 1),
+      KOKKOS_LAMBDA(const ThreadTeam &team) {
+        wetdep::compute_q_tendencies(
+            team, nlev, zero, zero, zero, zero, zero, zero, zero,
+            stratiform ? zero : rain, zero, stratiform ? zero : evap,
+            stratiform ? evap : zero, stratiform ? rain : zero, zero, zero,
+            zero, zero, zero, zero, soluble, zero, zero, scavt, bcscavt,
+            rcscavt, transfer, state, qqcw, ptend, pdel, Real(1),
+            stratiform ? 1 : 0, 0, tracer, stratiform ? 2 : 1, coarse_mode, 2,
+            false, conv_scav, workspace);
+      });
+
+  const auto convective =
+      Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), rcscavt);
+  CHECK(convective(0) == 0);
+  CHECK(convective(2) == 0);
+  if (stratiform) {
+    const auto coarse_transfer =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), transfer);
+    CHECK(convective(1) == 0);
+    CHECK(coarse_transfer(1, tracer) == Approx(aerosol_mass));
+  } else {
+    constexpr Real rain_area = 0.01;
+    const Real expected = rain_area * wetdep::flux_precnum_vs_flux_prec_mpln(
+                                          rain_rate / rain_area, 2);
+    REQUIRE(expected > 0);
+    CHECK(convective(1) == Approx(expected));
+  }
 }
