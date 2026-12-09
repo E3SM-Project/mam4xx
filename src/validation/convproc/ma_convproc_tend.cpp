@@ -236,11 +236,13 @@ void ma_convproc_tend(Ensemble *ensemble) {
           int xx_kcldbase;
 
           mam4::convproc::ma_convproc_tend(
-              team, aero_species, scratch1Dviews, nlev, convtype, dt,
-              temperature_dev, pmid_dev, qnew_dev, du_dev, eu_dev, ed_dev,
-              dp_dev, dpdry_dev, ktop, kbot, mmtoo_prevap_resusp, cldfrac_dev,
-              icwmr_dev, rprd_dev, evapc_dev, dqdt_view, doconvproc, qsrflx,
-              species_class, xx_mfup_max, xx_wcldbase, xx_kcldbase);
+              team, aero_species, scratch1Dviews, nlev, convtype,
+              mam4::ConvectiveFlags(), dt, temperature_dev, pmid_dev, qnew_dev,
+              du_dev, eu_dev, ed_dev, dp_dev, dpdry_dev, ktop, kbot,
+              mmtoo_prevap_resusp, cldfrac_dev, icwmr_dev, rprd_dev, evapc_dev,
+              dqdt_view, doconvproc, qsrflx, species_class, xx_mfup_max,
+              xx_wcldbase, xx_kcldbase, conv_transport_tend,
+              conv_incloud_wetdep_tend);
 
           // Copy results back to device
           for (int i = 0; i < nlev; ++i) {
