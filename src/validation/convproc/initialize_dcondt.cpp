@@ -146,20 +146,22 @@ void initialize_dcondt(Ensemble *ensemble) {
             doconvproc_extd[i] = doconvproc_extd_dev[i];
 
           mam4::convproc::initialize_dcondt(
-              team, doconvproc_extd, iflux_method, ktop, kbot, nlev,
-              dpdry_i_dev, fa_u_dev, mu_i_dev, md_i_dev, chat_dev, gath_dev,
-              conu_dev, cond_dev, dconudt_activa_dev, dconudt_wetdep_dev,
-              dudp_dev, dddp_dev, eudp_dev, eddp_dev, dcondt_dev);
+              team, doconvproc_extd, iflux_method, disable_convective_transport,
+              ktop, kbot, nlev, dpdry_i_dev, fa_u_dev, mu_i_dev, md_i_dev,
+              chat_dev, gath_dev, conu_dev, cond_dev, dconudt_activa_dev,
+              dconudt_wetdep_dev, dudp_dev, dddp_dev, eudp_dev, eddp_dev,
+              dcondt_dev, dcondt_transport_dev);
 
           const int iflux_method_2 = 2;
           // flip a bit to trip a check in initialize_dcondt
           mu_i_dev[62] *= -1;
           md_i_dev[62] *= -1;
           mam4::convproc::initialize_dcondt(
-              team, doconvproc_extd, iflux_method_2, ktop, kbot, nlev,
-              dpdry_i_dev, fa_u_dev, mu_i_dev, md_i_dev, chat_dev, gath_dev,
-              conu_dev, cond_dev, dconudt_activa_dev, dconudt_wetdep_dev,
-              dudp_dev, dddp_dev, eudp_dev, eddp_dev, dcondt_dev_2);
+              team, doconvproc_extd, iflux_method_2,
+              disable_convective_transport, ktop, kbot, nlev, dpdry_i_dev,
+              fa_u_dev, mu_i_dev, md_i_dev, chat_dev, gath_dev, conu_dev,
+              cond_dev, dconudt_activa_dev, dconudt_wetdep_dev, dudp_dev,
+              dddp_dev, eudp_dev, eddp_dev, dcondt_dev_2, dcondt_transport_dev);
         });
     // Check case of iflux_method == 2 which is not part of the e3sm tests.
     set_host("dcondt", nlev, mam4::ConvProc::pcnst_extd, dcondt_host_2,

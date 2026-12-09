@@ -2362,10 +2362,11 @@ void aero_model_wetdep(
     // Call ma_convproc_intr with data pointers
     convproc::ma_convproc_intr(
         team, aero_species, scratch1Dviews, convproc_do_aer, convproc_do_gas,
-        nlev, atm.temperature, atm.pressure, dpdry, dt, dp_frac, icwmrdp,
-        rprddp, evapcdp, dlf, du, eu, ed, dp, ktop, kbot, species_class,
-        mmtoo_prevap_resusp, state_q, ptend_q, ptend_lq,
-        aerdepwetis_convproc_local);
+        convective_flags, nlev, atm.temperature, atm.pressure, dpdry, dt,
+        dp_frac, icwmrdp, rprddp, evapcdp, dlf, du, eu, ed, dp, ktop, kbot,
+        species_class, mmtoo_prevap_resusp, state_q, ptend_q, ptend_lq,
+        aerdepwetis_convproc_local, conv_transport_tend,
+        conv_incloud_wetdep_tend);
     team.team_barrier();
     // Update aerdepwetis and save convproc contribution to output
     Kokkos::parallel_for(

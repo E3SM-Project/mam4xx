@@ -946,19 +946,18 @@ void ma_precpevap_convproc(
 // sets a SINGLE level on output for the loop over ktop to kbot.  So, it should
 // be possible to input kk and then call in parallel from ktop to kbot.
 KOKKOS_INLINE_FUNCTION
-void initialize_dcondt(const ThreadTeam &team,
-                       const bool doconvproc_extd[ConvProc::pcnst_extd],
-                       const int iflux_method, const int ktop, const int kbot,
-                       const int nlev, const ConstColumnView &dpdry,
-                       const ConstColumnView &fa_u, const ConstColumnView &mu,
-                       const ConstColumnView &md, Const_Kokkos_2D_View chat,
-                       Const_Kokkos_2D_View gath, Const_Kokkos_2D_View conu,
-                       Const_Kokkos_2D_View cond,
-                       Const_Kokkos_2D_View dconudt_activa,
-                       Const_Kokkos_2D_View dconudt_wetdep,
-                       const ConstColumnView &dudp, const ConstColumnView &dddp,
-                       const ConstColumnView &eudp, const ConstColumnView &eddp,
-                       Kokkos_2D_View dcondt) {
+void initialize_dcondt(
+    const ThreadTeam &team, const bool doconvproc_extd[ConvProc::pcnst_extd],
+    const int iflux_method, const bool disable_convective_transport,
+    const int ktop, const int kbot, const int nlev,
+    const ConstColumnView &dpdry, const ConstColumnView &fa_u,
+    const ConstColumnView &mu, const ConstColumnView &md,
+    Const_Kokkos_2D_View chat, Const_Kokkos_2D_View gath,
+    Const_Kokkos_2D_View conu, Const_Kokkos_2D_View cond,
+    Const_Kokkos_2D_View dconudt_activa, Const_Kokkos_2D_View dconudt_wetdep,
+    const ConstColumnView &dudp, const ConstColumnView &dddp,
+    const ConstColumnView &eudp, const ConstColumnView &eddp,
+    Kokkos_2D_View dcondt, Kokkos_2D_View dcondt_transport) {
   // clang-format off
   // -----------------------------------------------------------------------
   //  initialize dondt and update with aerosol activation and wetdeposition
@@ -2173,23 +2172,24 @@ void compute_updraft_mixing_ratio(
 }
 // ======================================================================================
 template <typename SubView, typename ConstSubView>
-KOKKOS_INLINE_FUNCTION void
-ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
-                 const Kokkos::View<Real *>
-                     scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-                 const int nlev, const ConvProc::convtype convtype,
-                 const Real dt, const ConstColumnView &temperature,
-                 const ConstColumnView &pmid, ConstSubView qnew,
-                 const ConstColumnView &du, const ConstColumnView &eu,
-                 const ConstColumnView &ed, const ConstColumnView &dp,
-                 const ConstColumnView &dpdry, const int ktop, const int kbot,
-                 const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
-                 const ConstColumnView &cldfrac, const ConstColumnView &icwmr,
-                 const ConstColumnView &rprd, const ConstColumnView &evapc,
-                 SubView dqdt, const bool doconvproc[/* aero_model::pcnst */],
-                 Real qsrflx[/* aero_model::pcnst */][nsrflx],
-                 const int species_class[/* aero_model::pcnst */],
-                 Real &xx_mfup_max, Real &xx_wcldbase, int &xx_kcldbase) {
+KOKKOS_INLINE_FUNCTION void ma_convproc_tend(
+    const ThreadTeam &team, const AeroSpeciesView &aero_species,
+    const Kokkos::View<Real *>
+        scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
+    const int nlev, const ConvProc::convtype convtype,
+    const ConvectiveFlags &convective_flags, const Real dt,
+    const ConstColumnView &temperature, const ConstColumnView &pmid,
+    ConstSubView qnew, const ConstColumnView &du, const ConstColumnView &eu,
+    const ConstColumnView &ed, const ConstColumnView &dp,
+    const ConstColumnView &dpdry, const int ktop, const int kbot,
+    const int mmtoo_prevap_resusp[/* aero_model::pcnst */],
+    const ConstColumnView &cldfrac, const ConstColumnView &icwmr,
+    const ConstColumnView &rprd, const ConstColumnView &evapc, SubView dqdt,
+    const bool doconvproc[/* aero_model::pcnst */],
+    Real qsrflx[/* aero_model::pcnst */][nsrflx],
+    const int species_class[/* aero_model::pcnst */], Real &xx_mfup_max,
+    Real &xx_wcldbase, int &xx_kcldbase, const View2D &conv_transport_tend,
+    const View2D &conv_incloud_wetdep_tend) {
   // clang-format off
   /*
   // -----------------------------------------------------------------------
@@ -2484,10 +2484,11 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
 
     // Compute updraft mixing ratios from cloudbase to cloudtop
     compute_updraft_mixing_ratio(
-        team, aero_species, doconvproc_extd, nlev, ktop, kbot, iconvtype, dt,
-        dp, dpdry, cldfrac, rhoair, zmagl, mu, eudp, gath, temperature, aqfrac,
-        icwmr, rprd, fa_u, dconudt_wetdep, dconudt_activa, conu, xx_wcldbase,
-        xx_kcldbase);
+        team, aero_species, doconvproc_extd,
+        convective_flags.disable_convective_incloud_wetdep, nlev, ktop, kbot,
+        iconvtype, dt, dp, dpdry, cldfrac, rhoair, zmagl, mu, eudp, gath,
+        temperature, aqfrac, icwmr, rprd, fa_u, dconudt_wetdep, dconudt_activa,
+        conu, xx_wcldbase, xx_kcldbase);
 
     // Compute downdraft mixing ratios from cloudtop to cloudbase
     compute_downdraft_mixing_ratio(team, doconvproc_extd, ktop, kbot, md, eddp,
@@ -2496,10 +2497,11 @@ ma_convproc_tend(const ThreadTeam &team, const AeroSpeciesView &aero_species,
     // Now compute fluxes and tendencies
     // NOTE:  The approach used in convtran applies to inert tracers and
     //        must be modified to include source and sink terms
-    initialize_dcondt(team, doconvproc_extd, iflux_method, ktop, kbot, nlev,
-                      dpdry, fa_u, mu, md, chat, gath, conu, cond,
+    initialize_dcondt(team, doconvproc_extd, iflux_method,
+                      convective_flags.disable_convective_transport, ktop, kbot,
+                      nlev, dpdry, fa_u, mu, md, chat, gath, conu, cond,
                       dconudt_activa, dconudt_wetdep, dudp, dddp, eudp, eddp,
-                      dcondt);
+                      dcondt, dcondt_transport);
 
     // compute dcondt_wetdep for next subroutine
     Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int i) {
@@ -2618,7 +2620,8 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
     const ThreadTeam &team, const AeroSpeciesView &aero_species,
     const Kokkos::View<Real *>
         scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const bool convproc_do_aer, const bool convproc_do_gas,
+    const ConvectiveFlags &convective_flags, const int nlev,
     const ConstColumnView &temperature, const ConstColumnView &pmid,
     const ConstColumnView &dpdry, const Real dt, const ConstColumnView &cldfrac,
     const ConstColumnView &icwmr, const ConstColumnView &rprddp,
@@ -2628,7 +2631,8 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_dp_intr(
     ConstSubView qnew, const int species_class[/* aero_model::pcnst */],
     const int mmtoo_prevap_resusp[/* aero_model::pcnst */], SubView dqdt,
     Real qsrflx[/* aero_model::pcnst */][nsrflx],
-    bool dotend[aero_model::pcnst]) {
+    bool dotend[aero_model::pcnst], const View2D &conv_transport_tend,
+    const View2D &conv_incloud_wetdep_tend) {
 
   // clang-format off
   // -----------------------------------------------------------------------
@@ -2727,7 +2731,8 @@ KOKKOS_INLINE_FUNCTION void ma_convproc_intr(
     const ThreadTeam &team, const AeroSpeciesView &aero_species,
     const Kokkos::View<Real *>
         scratch1Dviews[ConvProc::Col1DViewInd::NumScratch],
-    const bool convproc_do_aer, const bool convproc_do_gas, const int nlev,
+    const bool convproc_do_aer, const bool convproc_do_gas,
+    const ConvectiveFlags &convective_flags, const int nlev,
     const ConstColumnView &temperature, const ConstColumnView &pmid,
     const ConstColumnView &dpdry, const Real dt, const ConstColumnView &dp_frac,
     const ConstColumnView &icwmrdp, const ConstColumnView &rprddp,
