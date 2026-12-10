@@ -279,7 +279,9 @@ void calculate_obukhov_length(
       } else {
         htmp = hvar / square((1.0 + 4.7 * ribn));
       }
-      obklen[lt] = thg * ustar[lt] * ustar[lt] / (karman * grav * htmp);
+      // L = theta u*^3 / (k g H), with H the kinematic heat flux [K m/s]
+      obklen[lt] =
+          thg * ustar[lt] * ustar[lt] * ustar[lt] / (karman * grav * htmp);
     }
   }
 }
