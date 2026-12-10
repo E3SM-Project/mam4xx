@@ -1249,6 +1249,9 @@ void hetfrz_rates_1box(const AeroSpeciesView &aero_species, const int k,
   // initialize rho
   const Real rair = 287.0423114; // Bad Constant
   const Real air_density = atm.pressure[k] / (atm.temperature[k] * rair);
+  // Convert interstitial number mixing ratios [#/kg] to concentrations [#/m3]
+  const Real num_coarse_conc = num_coarse[k] * air_density;
+  const Real num_accum_conc = num_accum[k] * air_density;
   const Real lcldm = mam4::max(ast, Hetfrz::mincld);
 
   const Real bcmac = accum_bc(k) * air_density;
@@ -1273,7 +1276,7 @@ void hetfrz_rates_1box(const AeroSpeciesView &aero_species, const int k,
   Real total_interstitial_aer_num[Hetfrz::hetfrz_aer_nspec] = {0.0};
 
   calculate_interstitial_aer_num(bcmac, dmac, bcmpc, dmc, ssmc, mommc, bcmc,
-                                 pommc, soamc, num_coarse[k],
+                                 pommc, soamc, num_coarse_conc,
                                  total_interstitial_aer_num);
 
   auto &accum_dst_cb = progs.q_aero_c[accum_idx][aerosol_index_for_mode(
@@ -1360,8 +1363,8 @@ void hetfrz_rates_1box(const AeroSpeciesView &aero_species, const int k,
   Real awfacm[Hetfrz::hetfrz_aer_nspec] = {0.0};
 
   calculate_vars_for_water_activity(
-      so4mac, soamac, bcmac, mommac, pommac, num_accum[k], so4mc, mommc, bcmc,
-      pommc, soamc, num_coarse[k], total_interstitial_aer_num, awcam, awfacm);
+      so4mac, soamac, bcmac, mommac, pommac, num_accum_conc, so4mc, mommc, bcmc,
+      pommc, soamc, num_coarse_conc, total_interstitial_aer_num, awcam, awfacm);
 
   auto af_accum = diags.activation_fraction[accum_idx](k);
   auto af_coarse = diags.activation_fraction[coarse_idx](k);
