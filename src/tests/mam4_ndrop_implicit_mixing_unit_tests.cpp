@@ -1787,6 +1787,71 @@ TEST_CASE("be_nonuniform_clear_cells_and_boundaries",
   }
 }
 
+// A cloud fraction a few ulps above 1 (no upstream clip guarantees <= 1) is
+// accepted: the overlaps are capped at 1, so the operator only needs
+// cldn >= 0. Explicit FE never checked the upper bound either.
+// The oracles and the implicit kernels share one design operator (exact_rhs).
+// Tie it to the production explicit code: one FE substep that the controller
+// takes unsplit (dtmicro < 0.9 dtmin, so no clipping) must equal z + h*M z.
+// Swapping the two overlap factors must break the match, so the comparison
+// is not vacuous.
+TEST_CASE("fe_substep_matches_design_operator", "mam4_ndrop_implicit_mixing") {
+  for (const int top_lev : {0, 6})
+    for (const std::string kind : {"stiff", "limiter"}) {
+      HostCase c = make_case(kind, top_lev);
+      // nonuniform overlaps everywhere and no zero-cloud reset
+      for (int k = 0; k < pver; ++k)
+        c.cldn[k] = 0.15 + 0.8 * std::fabs(std::sin(0.7 * k));
+      c.dtmicro = 0.5 * make_operator(c).dtmin;
+      const HostOperator op = make_operator(c);
+      const HostState z = host_state(c);
+      const HostState expected = axpy(z, c.dtmicro, exact_rhs(op, z));
+      REQUIRE(all_nonnegative(expected, top_lev));
+      const auto fe = run_device(to_device(c), top_lev, c.dtmicro, 1,
+                                 MixingOptions(), ImplicitWorkspace());
+      REQUIRE(fe.status.nsubmix_executed == 1);
+      REQUIRE(max_normalized_diff(op, fe.state, expected) <= oracle_tol(1));
+      HostOperator swapped = op;
+      std::swap(swapped.oA, swapped.oB);
+      const HostState wrong = axpy(z, c.dtmicro, exact_rhs(swapped, z));
+      REQUIRE(max_normalized_diff(op, fe.state, wrong) > 1e3 * oracle_tol(1));
+    }
+}
+
+TEST_CASE("cloud_fraction_slightly_above_one_is_accepted",
+          "mam4_ndrop_implicit_mixing") {
+  const double above_one = 1.0 + 4.0 * std::numeric_limits<Real>::epsilon();
+  REQUIRE(Real(above_one) > Real(1));
+  for (const int top_lev : {0, 6}) {
+    HostCase c = make_case("stiff", top_lev);
+    for (int k = 0; k < pver; ++k)
+      if (c.cldn[k] > 0.5)
+        c.cldn[k] = above_one;
+    const HostOperator op = make_operator(c);
+    for (const auto integrator :
+         {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler})
+      for (const auto policy : {ImplicitSubstepPolicy::ControllerCount,
+                                ImplicitSubstepPolicy::SingleStep}) {
+        const auto r = run_device(to_device(c), top_lev, c.dtmicro, 1,
+                                  MixingOptions(integrator, policy),
+                                  ImplicitWorkspace::allocate("cldn_above_1"));
+        REQUIRE(r.status.input_negative_count == 0);
+        REQUIRE(all_nonnegative(r.state, top_lev));
+        REQUIRE(max_relative_ledger_change(op, r.state, host_state(c)) <=
+                ledger_budget_rel());
+        if (integrator == MixingIntegrator::BackwardEuler) {
+          const bool single = policy == ImplicitSubstepPolicy::SingleStep;
+          const int nsteps = single ? 1 : fe_controller_count(c);
+          HostState ref = host_state(c);
+          for (int i = 0; i < nsteps; ++i)
+            ref = be_oracle_step(op, ref, c.dtmicro / nsteps);
+          REQUIRE(r.status.fallback_count == 0);
+          REQUIRE(max_normalized_diff(op, r.state, ref) <= oracle_tol(nsteps));
+        }
+      }
+  }
+}
+
 TEST_CASE("late_controller_retry_keeps_accepted_work",
           "mam4_ndrop_implicit_mixing") {
   for (int count : {4, 5}) {
@@ -1869,6 +1934,18 @@ TEST_CASE("implicit_input_errors_abort", "[.ndrop_abort]") {
   const FpeTrapMask mask;
   HostCase c = make_case("mild", 0);
   auto ws = ImplicitWorkspace::allocate("abort_case");
+  auto policy = ImplicitSubstepPolicy::SingleStep;
+  // Near-overflow state: the implicit candidate is rejected and the FE
+  // recovery overflows. SingleStep recovers with the full FE loop,
+  // ControllerCount with a one-substep FE redo; each has its own message.
+  const auto near_overflow = [&]() {
+    c = make_case("two_level", 0);
+    for (int k = c.top_lev; k < pver; ++k)
+      for (int mm = 0; mm < ncnst; ++mm) {
+        c.raercol[k][mm] = 0.9 * std::numeric_limits<Real>::max();
+        c.raercol_cw[k][mm] = 0.9 * std::numeric_limits<Real>::max();
+      }
+  };
   SECTION("nonfinite-state") {
     c.raercol[0][0] = std::numeric_limits<double>::quiet_NaN();
   }
@@ -1881,18 +1958,13 @@ TEST_CASE("implicit_input_errors_abort", "[.ndrop_abort]") {
     c.eddy_diff[pver - 1] = 3.0;
     c.nact[pver - 1][0] = 1e-6;
   }
-  SECTION("nonfinite-redo") {
-    c = make_case("two_level", 0);
-    for (int k = c.top_lev; k < pver; ++k)
-      for (int mm = 0; mm < ncnst; ++mm) {
-        c.raercol[k][mm] = 0.9 * std::numeric_limits<Real>::max();
-        c.raercol_cw[k][mm] = 0.9 * std::numeric_limits<Real>::max();
-      }
+  SECTION("nonfinite-full-fe") { near_overflow(); }
+  SECTION("nonfinite-fe-redo") {
+    near_overflow();
+    policy = ImplicitSubstepPolicy::ControllerCount;
   }
-  run_device(
-      to_device(c), c.top_lev, c.dtmicro, 1,
-      MixingOptions(MixingIntegrator::IMEX, ImplicitSubstepPolicy::SingleStep),
-      ws);
+  run_device(to_device(c), c.top_lev, c.dtmicro, 1,
+             MixingOptions(MixingIntegrator::IMEX, policy), ws);
   FAIL("invalid input must stop through the kernel error mechanism");
 }
 
