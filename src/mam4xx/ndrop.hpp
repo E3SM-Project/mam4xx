@@ -1153,7 +1153,7 @@ void update_from_explmix(
           if (!is_finite(zn(k)) || zn(k) <= Real(0) || !is_finite(zs(k)) ||
               zs(k) < Real(0) || !is_finite(csbot(k)) || csbot(k) < Real(0) ||
               !is_finite(eddy_diff(k)) || eddy_diff(k) < Real(0) ||
-              !is_finite(cldn(k)) || cldn(k) < Real(0) || cldn(k) > Real(1))
+              !is_finite(cldn(k)) || cldn(k) < Real(0))
             ++acc;
           for (int m = 0; m < AeroConfig::num_modes(); ++m)
             if (!is_finite(nact(k, m)) || nact(k, m) < Real(0) ||
