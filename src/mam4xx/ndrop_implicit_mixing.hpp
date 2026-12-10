@@ -650,9 +650,18 @@ bool be_substep(const ThreadTeam &team, const Real h, const int top_lev,
   Kokkos::parallel_reduce(
       Kokkos::TeamThreadRange(team, nfamilies),
       [&](const int f, int &acc) {
-        if (!be_family_solve(f, h, top_lev, nsav, nact, mact, raercol,
-                             raercol_cw, eddy_diff_kp, eddy_diff_km, overlapp,
-                             overlapm, ws))
+        // The family solve updates the workspace in place, so exactly one
+        // vector lane of the owning thread may run it.
+        bool solved = false;
+        Kokkos::single(
+            Kokkos::PerThread(team),
+            [&](bool &ok) {
+              ok = be_family_solve(f, h, top_lev, nsav, nact, mact, raercol,
+                                   raercol_cw, eddy_diff_kp, eddy_diff_km,
+                                   overlapp, overlapm, ws);
+            },
+            solved);
+        if (!solved)
           ++acc;
       },
       failures);
@@ -825,7 +834,9 @@ void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
   }
 
   if (status != nullptr) {
-    // every team thread holds identical values; the write is benign
+    // Every team thread and vector lane holds identical values (team
+    // reductions) and stores them, so status must point to thread-private
+    // storage, such as a variable local to the team lambda.
     *status = st;
   }
 }

@@ -1255,7 +1255,10 @@ void update_from_explmix(
         },
         invalid);
     team.team_barrier();
-    EKAT_KERNEL_REQUIRE_MSG(invalid == 0 && is_finite(dtmix) && dtmix > Real(0),
+    // dtmix is +inf (or the largest Real, depending on the Kokkos version)
+    // when no layer has tinv > 1e-6; the controller count is then 1, as in
+    // the explicit path. Reject only NaN and non-positive values.
+    EKAT_KERNEL_REQUIRE_MSG(invalid == 0 && dtmix > Real(0),
                             "ndrop implicit mixing: invalid derived rates");
     const Real ratio = dtmicro / dtmix;
     EKAT_KERNEL_REQUIRE_MSG(
@@ -1279,6 +1282,7 @@ void update_from_explmix(
                              eddy_diff_kp, eddy_diff_km, overlapp, overlapm,
                              mixing_options, mixing_workspace, mixing_status);
   } else if (mixing_status != nullptr) {
+    // thread-private storage: every thread stores the same values
     *mixing_status = MixingStatus();
     mixing_status->nsubmix_executed = nsubmix;
   }
