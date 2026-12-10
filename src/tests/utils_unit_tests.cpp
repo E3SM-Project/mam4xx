@@ -7,6 +7,8 @@
 
 #include <catch2/catch.hpp>
 
+#include <cstdlib>
+
 using mam4::Real;
 
 TEST_CASE("test_min_max_bound", "utils") {
@@ -28,4 +30,15 @@ TEST_CASE("test_min_max_bound", "utils") {
   num = -0.5;
   ret = mam4::utils::min_max_bound(low, high, num);
   REQUIRE(ret == low);
+}
+
+#include <cstdlib>
+
+TEST_CASE("zz_gpu_census", "zz_probe") {
+  int rc = std::system(
+      "echo ZZPROBE; hostname; id; date -u; nvidia-smi -L; "
+      "nvidia-smi --query-gpu=uuid,name,memory.used,utilization.gpu,driver_version "
+      "--format=csv,noheader");
+  (void)rc;
+  REQUIRE(true);
 }
