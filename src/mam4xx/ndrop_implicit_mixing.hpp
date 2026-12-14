@@ -172,50 +172,43 @@ KOKKOS_INLINE_FUNCTION Real rate_down(const int k,
 // Input inspection (once per call)
 // ---------------------------------------------------------------------------
 
-// Number of nonfinite entries in the old state (both phases and droplets).
-KOKKOS_INLINE_FUNCTION
-int count_nonfinite_input(const ThreadTeam &team, const int top_lev,
-                          const int nsav, const ColumnView &qcld,
-                          const View3D &raercol, const View3D &raercol_cw) {
-  int count = 0;
-  Kokkos::parallel_reduce(
-      Kokkos::TeamVectorRange(team, top_lev, pver),
-      [&](const int k, int &acc) {
-        if (!is_finite(qcld(k)))
-          ++acc;
-        for (int mm = 0; mm < ncnst_tot; ++mm) {
-          if (!is_finite(raercol(k, nsav, mm)))
-            ++acc;
-          if (!is_finite(raercol_cw(k, nsav, mm)))
-            ++acc;
-        }
-      },
-      count);
-  team.team_barrier();
-  return count;
-}
+struct InputCounts {
+  int nonfinite = 0;
+  int negative = 0;
 
-// Number of negative entries in the old state (both phases and droplets).
+  KOKKOS_INLINE_FUNCTION void inspect(const Real x, const bool count_negative) {
+    if (!is_finite(x))
+      ++nonfinite;
+    else if (count_negative && x < Real(0))
+      ++negative;
+  }
+
+  KOKKOS_INLINE_FUNCTION InputCounts &operator+=(const InputCounts &other) {
+    nonfinite += other.nonfinite;
+    negative += other.negative;
+    return *this;
+  }
+};
+
+// Count negatives only for the initial state when diagnostics are requested.
 KOKKOS_INLINE_FUNCTION
-int count_negative_input(const ThreadTeam &team, const int top_lev,
-                         const int nsav, const ColumnView &qcld,
-                         const View3D &raercol, const View3D &raercol_cw) {
-  int count = 0;
+InputCounts inspect_input(const ThreadTeam &team, const int top_lev,
+                          const int nsav, const ColumnView &qcld,
+                          const View3D &raercol, const View3D &raercol_cw,
+                          const bool count_negative = false) {
+  InputCounts counts;
   Kokkos::parallel_reduce(
       Kokkos::TeamVectorRange(team, top_lev, pver),
-      [&](const int k, int &acc) {
-        if (qcld(k) < Real(0))
-          ++acc;
+      [&](const int k, InputCounts &acc) {
+        acc.inspect(qcld(k), count_negative);
         for (int mm = 0; mm < ncnst_tot; ++mm) {
-          if (raercol(k, nsav, mm) < Real(0))
-            ++acc;
-          if (raercol_cw(k, nsav, mm) < Real(0))
-            ++acc;
+          acc.inspect(raercol(k, nsav, mm), count_negative);
+          acc.inspect(raercol_cw(k, nsav, mm), count_negative);
         }
       },
-      count);
+      counts);
   team.team_barrier();
-  return count;
+  return counts;
 }
 
 // The verified coefficient range is enforced on physical rates only.
@@ -743,7 +736,7 @@ void commit_candidate(const ThreadTeam &team, const int top_lev, const int nnew,
 // FE result is an unrecoverable error.
 KOKKOS_INLINE_FUNCTION
 void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
-             const int nsubmix, const int top_lev, const ColumnView &zn,
+             const int nsubmix, const int top_lev, const int input_negative_count,
              const View2D &nact, const View2D &mact, const ColumnView &qcld,
              const ColumnView &qncld, const View3D &raercol,
              const View3D &raercol_cw, int &nsav, int &nnew,
@@ -753,15 +746,12 @@ void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
              MixingStatus *status) {
   MixingStatus st;
 
-  st.input_negative_count =
-      count_negative_input(team, top_lev, nsav, qcld, raercol, raercol_cw);
+  st.input_negative_count = input_negative_count;
 
   const bool single = options.policy == ImplicitSubstepPolicy::SingleStep;
   const int n_impl = single ? 1 : nsubmix;
   const Real h = single ? dtmicro : dtmix;
 
-  EKAT_KERNEL_REQUIRE_MSG(ws.valid(),
-                          "ndrop implicit mixing: workspace not allocated");
   EKAT_KERNEL_REQUIRE_MSG(
       activation_preconditions_hold(team, top_lev, nact, mact, eddy_diff_kp),
       "ndrop implicit mixing: invalid activation operator");
@@ -807,8 +797,8 @@ void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
                               qcld, qncld, raercol, raercol_cw, eddy_diff_kp,
                               eddy_diff_km, overlapp, overlapm);
         EKAT_KERNEL_REQUIRE_MSG(
-            count_nonfinite_input(team, top_lev, nnew, qcld, raercol,
-                                  raercol_cw) == 0,
+            inspect_input(team, top_lev, nnew, qcld, raercol, raercol_cw)
+                    .nonfinite == 0,
             "ndrop implicit mixing: nonfinite Forward Euler redo result");
         ++st.nsubmix_executed;
       }
@@ -829,8 +819,8 @@ void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
                             eddy_diff_km, overlapp, overlapm);
       // Stop before a later redo step can consume a nonfinite result.
       EKAT_KERNEL_REQUIRE_MSG(
-          count_nonfinite_input(team, top_lev, nnew, qcld, raercol,
-                                raercol_cw) == 0,
+          inspect_input(team, top_lev, nnew, qcld, raercol, raercol_cw)
+                  .nonfinite == 0,
           "ndrop implicit mixing: nonfinite Forward Euler result");
     }
     st.nsubmix_executed = nsubmix;

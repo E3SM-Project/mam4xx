@@ -1129,6 +1129,7 @@ void update_from_explmix(
 
   const bool use_explicit =
       mixing_options.integrator == MixingIntegrator::ForwardEuler;
+  int input_negative_count = 0;
   if (!use_explicit) {
     using namespace implicit_mixing;
     EKAT_KERNEL_REQUIRE_MSG(
@@ -1143,8 +1144,10 @@ void update_from_explmix(
                                 dtmicro > Real(0) && mixing_workspace.valid(),
                             "ndrop implicit mixing: invalid timestep, levels, "
                             "buffers or workspace");
-    EKAT_KERNEL_REQUIRE_MSG(count_nonfinite_input(team, top_lev, nsav, qcld,
-                                                  raercol, raercol_cw) == 0,
+    const auto counts = inspect_input(team, top_lev, nsav, qcld, raercol,
+                                      raercol_cw, mixing_status != nullptr);
+    input_negative_count = counts.negative;
+    EKAT_KERNEL_REQUIRE_MSG(counts.nonfinite == 0,
                             "ndrop implicit mixing: nonfinite input state");
     int invalid = 0;
     Kokkos::parallel_reduce(
@@ -1277,10 +1280,11 @@ void update_from_explmix(
   // Optional implicit integrators run here; the explicit loop below then has
   // zero trips. With the default options the explicit loop runs unchanged.
   if (!use_explicit) {
-    implicit_mixing::advance(team, dtmicro, dtmix, nsubmix, top_lev, zn, nact,
-                             mact, qcld, qncld, raercol, raercol_cw, nsav, nnew,
-                             eddy_diff_kp, eddy_diff_km, overlapp, overlapm,
-                             mixing_options, mixing_workspace, mixing_status);
+    implicit_mixing::advance(
+        team, dtmicro, dtmix, nsubmix, top_lev, input_negative_count, nact,
+        mact, qcld, qncld, raercol, raercol_cw, nsav, nnew, eddy_diff_kp,
+        eddy_diff_km, overlapp, overlapm, mixing_options, mixing_workspace,
+        mixing_status);
   } else if (mixing_status != nullptr) {
     // thread-private storage: every thread stores the same values
     *mixing_status = MixingStatus();

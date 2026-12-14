@@ -926,7 +926,7 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
       KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
         // clean input: no nonfinite entries
         const int clean =
-            count_nonfinite_input(team, 0, 0, qcld, raercol, raercol_cw);
+            inspect_input(team, 0, 0, qcld, raercol, raercol_cw).nonfinite;
         // inject NaN and +Inf into the input state
         Kokkos::single(Kokkos::PerTeam(team), [&]() {
           raercol(10, 0, 3) = nan;
@@ -934,7 +934,7 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
         });
         team.team_barrier();
         const int dirty =
-            count_nonfinite_input(team, 0, 0, qcld, raercol, raercol_cw);
+            inspect_input(team, 0, 0, qcld, raercol, raercol_cw).nonfinite;
         Kokkos::single(Kokkos::PerTeam(team), [&]() {
           raercol(10, 0, 3) = Real(1);
           raercol_cw(20, 0, 5) = Real(1);
