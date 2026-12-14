@@ -1281,7 +1281,13 @@ void mam_amicphys_1subarea(
     for (int igas = 0; igas < max_gas(); ++igas) {
       if ((igas == igas_h2so4) || (igas == igas_nh3)) {
         qgas_netprod_otrproc[igas] = (qgas3[igas] - qgas1[igas]) / deltat;
-        qgas_cur[igas] = (qgas_netprod_otrproc[igas] >= 0) ? qgas1[igas] : 0;
+        if (qgas_netprod_otrproc[igas] >= 0) {
+          qgas_cur[igas] = qgas1[igas];
+        } else {
+          // start from post-cldchem mix-ratio (qgas_cur == qgas3) and
+          // apply no additional production
+          qgas_netprod_otrproc[igas] = 0;
+        }
       } // h2so4, igas_nh3
     }   // igas
   }     // do_cond_sub,gaexch_h2so4_uptake_optaa
