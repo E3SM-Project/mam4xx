@@ -14,6 +14,9 @@ install(FILES
         aero_config.hpp
         aero_model.hpp
         aero_modes.hpp
+        aero_species.hpp
+        atmosphere.hpp
+        gas_species.hpp
         calcsize.hpp
         conversions.hpp
         convproc.hpp
@@ -23,6 +26,8 @@ install(FILES
         gas_chem_mechanism.hpp
         kohler.hpp
         mam4.hpp
+        mam4_constants.hpp
+        mam4_math.hpp
         mam4_types.hpp
         merikanto2007.hpp
         nucleate_ice.hpp
@@ -39,7 +44,7 @@ install(FILES
         drydep.hpp
         water_uptake.hpp
         wet_dep.hpp
-        ndrop.hpp
+        ndrop_implicit_mixing.hpp
         spitfire_transport.hpp
         mo_photo.hpp
         lin_strat_chem.hpp

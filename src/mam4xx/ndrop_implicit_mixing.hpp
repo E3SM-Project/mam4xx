@@ -54,6 +54,9 @@ enum class MixingIntegrator : int {
   BackwardEuler = 2
 };
 
+// SingleStep is experimental. Acceptance checks finiteness and positivity,
+// not temporal accuracy. In the stiff and limiter tests, one BE step exceeds
+// the interim error bound and IMEX falls back to the full FE interval.
 enum class ImplicitSubstepPolicy : int { ControllerCount = 0, SingleStep = 1 };
 
 // Runtime options. The defaults reproduce the existing explicit path exactly.

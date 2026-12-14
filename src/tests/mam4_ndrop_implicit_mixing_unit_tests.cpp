@@ -1438,7 +1438,15 @@ TEST_CASE("be_two_stage_kernel_matches_serial", "mam4_ndrop_implicit_mixing") {
   auto nact = g.nact, mact = g.mact;
   auto raercol = g.raercol, raercol_cw = g.raercol_cw;
   const Real hr = Real(1800);
+#ifdef MAM4XX_ENABLE_GPU
+  // Exercise the PerThread guard with multiple lanes per aerosol family.
+  const int lanes = GENERATE(1, 4);
+  const int threads = lanes == 1 ? team_size : 16;
+  CAPTURE(threads, lanes);
+  auto policy = mam4::ThreadTeamPolicy(1u, threads, lanes);
+#else
   auto policy = mam4::ThreadTeamPolicy(1u, team_size);
+#endif
   Kokkos::parallel_for(
       "be_two_stage", policy, KOKKOS_LAMBDA(const mam4::ThreadTeam &team) {
         // stage 1 + stage 2 as implemented
