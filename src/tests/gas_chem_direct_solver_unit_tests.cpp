@@ -576,7 +576,10 @@ TEST_CASE(
   }
 }
 
-TEST_CASE("direct gas chemistry accepts repaired signed inputs", "[gas_chem]") {
+TEST_CASE("direct gas chemistry accepts negative initial values and sources",
+          "[gas_chem]") {
+  // Positive forcing brings negative initial SO2 and SOAG back to positive
+  // values; O3 (entry 0) is negative but is not updated.
   SolverCase input;
   input.state[0] = -2;
   input.state[3] = -1e-6; // SO2
@@ -589,6 +592,7 @@ TEST_CASE("direct gas chemistry accepts repaired signed inputs", "[gas_chem]") {
   REQUIRE(output.state[5] == Approx(1e-6));
   REQUIRE(std::memcmp(&output.state[0], &input.state[0], sizeof(Real)) == 0);
 
+  // A negative source is accepted when the end state stays nonnegative.
   input = SolverCase{};
   input.state[5] = 3e-6; // SOAG
   input.forcing[8] = -1e-6;

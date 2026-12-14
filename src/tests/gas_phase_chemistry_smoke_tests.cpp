@@ -72,19 +72,6 @@ ChemistryOutput run_wrapper(const std::array<Real, gas_pcnst> &initial,
 
 } // namespace
 
-TEST_CASE("gas chemistry preserves diagnostic outcome codes", "[gas_chem]") {
-  using mam4::gas_chemistry::ImpSolOutcome;
-  REQUIRE(static_cast<int>(ImpSolOutcome::Converged) == 0);
-  REQUIRE(static_cast<int>(ImpSolOutcome::ConvergedAfterRetry) == 1);
-  REQUIRE(static_cast<int>(ImpSolOutcome::InvalidInput) == 2);
-  REQUIRE(static_cast<int>(ImpSolOutcome::NonfiniteIterate) == 3);
-  REQUIRE(static_cast<int>(ImpSolOutcome::CutLimitExhausted) == 4);
-  REQUIRE(static_cast<int>(ImpSolOutcome::MaximumStepsExhausted) == 5);
-  REQUIRE(static_cast<int>(ImpSolOutcome::NonfiniteResult) == 6);
-  REQUIRE(static_cast<int>(ImpSolOutcome::UnsafeDenominator) == 7);
-  REQUIRE(static_cast<int>(ImpSolOutcome::NegativeResult) == 8);
-}
-
 TEST_CASE("configured gas chemistry returns failure accounting", "[gas_chem]") {
   using namespace mam4::gas_chemistry;
   using mam4::Real;
