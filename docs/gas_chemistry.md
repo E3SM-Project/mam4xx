@@ -83,7 +83,11 @@ If any result is negative or not finite, the state is left unchanged and the
 failure is returned.
 
 The **legacy** solver solves the same backward-Euler system with Newton
-iteration and cuts the timestep on non-convergence. It is the default.
+iteration and cuts the timestep on non-convergence.
+
+The host model chooses the solver at run time through the last argument of
+`gas_phase_chemistry`, `GasChemistrySolver::Legacy` (the default) or
+`GasChemistrySolver::Direct`.
 
 ## References
 

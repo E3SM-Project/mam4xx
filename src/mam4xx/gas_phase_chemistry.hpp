@@ -35,6 +35,7 @@ using mam4::gas_chemistry::indexm;
 ///                        M, N2, O2, H2O, OH, NO3, HO2, O3
 /// @param[in] het_rates   first-order removal coefficients [1/s]
 /// @param[in,out] qq      species mixing ratios; O3 (entry 0) is not updated
+/// @param[in] solver      gas-chemistry solver (legacy by default)
 ///
 /// A successful result means that `qq` was advanced through the full requested
 /// interval `dt`. On failure, the direct solver leaves `qq` unchanged; the
@@ -50,7 +51,10 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
     const Real photo_rates[mam4::mo_photo::phtcnt], const Real extfrc[extcnt],
     const Real invariants[nfs], const Real het_rates[gas_pcnst],
     // inout
-    VectorType &qq) {
+    VectorType &qq,
+    // in
+    const gas_chemistry::GasChemistrySolver solver =
+        gas_chemistry::GasChemistrySolver::Legacy) {
 
   // index of total atm density in invariant array
   // FIXME: Hardwired indices, should be obtained from a config file
@@ -102,17 +106,18 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
   using mam4::gas_chemistry::clscnt4;
   Real prod_out[clscnt4], loss_out[clscnt4];
 
-#if defined(MAM4XX_GAS_CHEMISTRY_SOLVER_LEGACY)
-  bool factor[gas_chemistry::legacy::itermax];
-  for (int i = 0; i < gas_chemistry::legacy::itermax; ++i) {
-    factor[i] = true;
+  if (solver == gas_chemistry::GasChemistrySolver::Legacy) {
+    bool factor[gas_chemistry::legacy::itermax];
+    for (int i = 0; i < gas_chemistry::legacy::itermax; ++i) {
+      factor[i] = true;
+    }
+    Real epsilon[clscnt4];
+    gas_chemistry::legacy::imp_slv_inti(epsilon);
+    return gas_chemistry::legacy::imp_sol(qq, reaction_rates, het_rates,
+                                          extfrc_rates, dt, factor, epsilon,
+                                          prod_out, loss_out);
   }
-  Real epsilon[clscnt4];
-  gas_chemistry::legacy::imp_slv_inti(epsilon);
-  return gas_chemistry::legacy::imp_sol(qq, reaction_rates, het_rates,
-                                        extfrc_rates, dt, factor, epsilon,
-                                        prod_out, loss_out);
-#else
+
   const auto outcome = mam4::gas_chemistry::imp_sol(
       qq, reaction_rates, het_rates, extfrc_rates, dt, prod_out, loss_out);
   gas_chemistry::ImpSolResult result;
@@ -128,7 +133,6 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
          "chemistry state was left unchanged\n",
          static_cast<int>(outcome));
   return result;
-#endif
 }
 
 } // namespace microphysics

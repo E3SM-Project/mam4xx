@@ -38,6 +38,12 @@ struct ImpSolResult {
   }
 };
 
+/// Gas-chemistry solver, selected at run time by the host model.
+enum class GasChemistrySolver {
+  Legacy, ///< Newton iteration with timestep cuts (default)
+  Direct  ///< One backward-Euler step, solved row by row
+};
+
 KOKKOS_INLINE_FUNCTION
 void usrrxt(Real rxt[rxntot], // inout
             const Real temperature, const Real invariants[nfs], const Real mtot,

@@ -6,13 +6,11 @@
 #include <mam4xx/mam4.hpp>
 
 #include <catch2/catch.hpp>
-#include <mam4_test_config.hpp>
 
 #include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <string>
 
 namespace {
 
@@ -25,9 +23,9 @@ struct ChemistryOutput {
 };
 
 template <typename VectorType>
-KOKKOS_INLINE_FUNCTION ImpSolResult call_wrapper(VectorType &state,
-                                                 const Real dt,
-                                                 const Real soag_forcing) {
+KOKKOS_INLINE_FUNCTION ImpSolResult
+call_wrapper(VectorType &state, const Real dt, const Real soag_forcing,
+             const GasChemistrySolver solver) {
   Real photo_rates[mam4::mo_photo::phtcnt] = {};
   Real forcing[extcnt] = {};
   Real invariants[nfs] = {};
@@ -36,13 +34,14 @@ KOKKOS_INLINE_FUNCTION ImpSolResult call_wrapper(VectorType &state,
   // zero oxidants and photolysis isolate the external SOAG source.
   invariants[indexm] = 1;
   forcing[8] = soag_forcing;
-  return mam4::microphysics::gas_phase_chemistry(Real(300), dt, photo_rates,
-                                                 forcing, invariants,
-                                                 heterogeneous_rates, state);
+  return mam4::microphysics::gas_phase_chemistry(
+      Real(300), dt, photo_rates, forcing, invariants, heterogeneous_rates,
+      state, solver);
 }
 
 ChemistryOutput run_wrapper(const std::array<Real, gas_pcnst> &initial,
-                            const Real dt, const Real soag_forcing) {
+                            const Real dt, const Real soag_forcing,
+                            const GasChemistrySolver solver) {
   using StateView = mam4::DeviceType::view_1d<Real>;
   using ResultView = mam4::DeviceType::view_1d<ImpSolResult>;
   StateView state("wrapper_state", gas_pcnst);
@@ -55,7 +54,7 @@ ChemistryOutput run_wrapper(const std::array<Real, gas_pcnst> &initial,
   Kokkos::parallel_for(
       "wrapper_status", Kokkos::RangePolicy<>(0, 1), KOKKOS_LAMBDA(const int) {
         auto local_state = state;
-        result(0) = call_wrapper(local_state, dt, soag_forcing);
+        result(0) = call_wrapper(local_state, dt, soag_forcing, solver);
       });
   Kokkos::fence();
   const auto accepted =
@@ -72,9 +71,13 @@ ChemistryOutput run_wrapper(const std::array<Real, gas_pcnst> &initial,
 
 } // namespace
 
-TEST_CASE("configured gas chemistry returns failure accounting", "[gas_chem]") {
+TEST_CASE("gas chemistry returns failure accounting", "[gas_chem]") {
   using namespace mam4::gas_chemistry;
   using mam4::Real;
+  const auto solver =
+      GENERATE(GasChemistrySolver::Legacy, GasChemistrySolver::Direct);
+  const bool direct_selected = solver == GasChemistrySolver::Direct;
+  CAPTURE(direct_selected);
   std::array<Real, gas_pcnst> initial;
   for (int j = 0; j < gas_pcnst; ++j) {
     initial[j] = Real(j + 1) * Real(1e-9);
@@ -87,10 +90,8 @@ TEST_CASE("configured gas chemistry returns failure accounting", "[gas_chem]") {
     forcing = Real(-2e-6);
   }
 
-  const auto output = run_wrapper(initial, dt, forcing);
+  const auto output = run_wrapper(initial, dt, forcing, solver);
   const auto result = output.result;
-  const bool direct_selected =
-      std::string(MAM4_TEST_GAS_CHEMISTRY_SOLVER) == "direct";
   REQUIRE_FALSE(result.success());
   REQUIRE(result.requested_interval == dt);
 
@@ -130,18 +131,12 @@ TEST_CASE("configured gas chemistry returns failure accounting", "[gas_chem]") {
   }
 }
 
-TEST_CASE("configured gas chemistry solver runs three timesteps",
-          "[gas_chem][smoke]") {
+TEST_CASE("gas chemistry runs three timesteps", "[gas_chem][smoke]") {
   using mam4::Real;
   using namespace mam4::gas_chemistry;
-
-  // The expected option comes directly from the CMake cache, independently
-  // of the production macros that select the wrapper's solver call.
-#if defined(MAM4XX_GAS_CHEMISTRY_SOLVER_LEGACY)
-  REQUIRE(std::string(MAM4_TEST_GAS_CHEMISTRY_SOLVER) == "legacy");
-#else
-  REQUIRE(std::string(MAM4_TEST_GAS_CHEMISTRY_SOLVER) == "direct");
-#endif
+  const auto solver =
+      GENERATE(GasChemistrySolver::Legacy, GasChemistrySolver::Direct);
+  CAPTURE(solver == GasChemistrySolver::Direct);
 
   constexpr int steps = 3;
   using RealView = mam4::DeviceType::view_1d<Real>;
@@ -171,9 +166,9 @@ TEST_CASE("configured gas chemistry solver runs three timesteps",
                                 Real(1e8),    Real(1e12)};
 
         for (int step = 1; step <= steps; ++step) {
-          mam4::microphysics::gas_phase_chemistry(Real(300), Real(60),
-                                                  photo_rates, forcing,
-                                                  invariants, het_rates, state);
+          mam4::microphysics::gas_phase_chemistry(
+              Real(300), Real(60), photo_rates, forcing, invariants, het_rates,
+              state, solver);
           for (int j = 0; j < gas_pcnst; ++j) {
             history(step * gas_pcnst + j) = state[j];
           }
