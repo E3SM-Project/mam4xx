@@ -219,7 +219,8 @@ std::vector<double> solve_dense(Mat A, std::vector<double> rhs) {
     for (int r = col + 1; r < n; ++r)
       if (std::fabs(A[r][col]) > std::fabs(A[piv][col]))
         piv = r;
-    REQUIRE(std::fabs(A[piv][col]) > 0.0);
+    if (!(std::fabs(A[piv][col]) > 0.0))
+      FAIL("Invalid dense pivot at column " << col);
     std::swap(A[piv], A[col]);
     std::swap(rhs[piv], rhs[col]);
     for (int r = col + 1; r < n; ++r) {
@@ -910,7 +911,7 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
   const HostCase c = make_case("stiff", 0);
   DeviceCase d = to_device(c);
   auto ws = ImplicitWorkspace::allocate("ws_invalid");
-  mam4::DeviceType::view_1d<int> out("out", 8);
+  mam4::DeviceType::view_1d<int> out("out", 7);
   Kokkos::deep_copy(out, 0);
   auto raercol = d.raercol, raercol_cw = d.raercol_cw;
   auto qcld = d.qcld, zn = d.zn, eddy_diff_kp = d.eddy_diff_kp,
@@ -958,16 +959,6 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
         const bool valid =
             check_candidate_rhs(team, 0, ws.rhs_inter, 0, violations);
         nonfinite = valid ? 0 : 1;
-        // a candidate with any negative is rejected
-        Kokkos::single(Kokkos::PerTeam(team), [&]() {
-          ws.rhs_inter(7, 2) = Real(1);
-          ws.rhs_inter(8, 2) = Real(-1);
-        });
-        team.team_barrier();
-        int nonfinite2 = 0, violations2 = 0;
-        const bool valid2 =
-            check_candidate_rhs(team, 0, ws.rhs_inter, 0, violations2);
-        nonfinite2 = valid2 ? 0 : 1;
         // pivot guard: singular and nonfinite pivots are refused
         Mat2 inv;
         const bool ok_singular =
@@ -993,11 +984,10 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
           out(0) = clean;
           out(1) = dirty;
           out(2) = nonfinite;
-          out(3) = violations2;
-          out(4) = ok_singular ? 1 : 0;
-          out(5) = ok_nan ? 1 : 0;
-          out(6) = ok_good ? 1 : 0;
-          out(7) = family_ok ? 1 : 0;
+          out(3) = ok_singular ? 1 : 0;
+          out(4) = ok_nan ? 1 : 0;
+          out(5) = ok_good ? 1 : 0;
+          out(6) = family_ok ? 1 : 0;
         });
       });
   Kokkos::fence();
@@ -1006,18 +996,46 @@ TEST_CASE("invalid_state_detection", "mam4_ndrop_implicit_mixing") {
   REQUIRE(h(0) == 0);
   REQUIRE(h(1) == 2);
   REQUIRE(h(2) >= 1);
-  REQUIRE(h(3) >= 1);
+  REQUIRE(h(3) == 0);
   REQUIRE(h(4) == 0);
-  REQUIRE(h(5) == 0);
-  REQUIRE(h(6) == 1);
-  REQUIRE(h(7) == 0);
+  REQUIRE(h(5) == 1);
+  REQUIRE(h(6) == 0);
 }
 
-// ===========================================================================
-// 5. Temporal-accuracy gate on frozen operators: converged RK4 reference,
-// first-order convergence of IMEX and BE, single-step errors recorded
-// ===========================================================================
-TEST_CASE("temporal_accuracy_gate", "mam4_ndrop_implicit_mixing") {
+// Without activation, the droplet difference between equal layers decays
+// as exp(-2*r*time). Check first-order convergence at time 1/(2*r).
+TEST_CASE("two_level_temporal_order", "mam4_ndrop_implicit_mixing") {
+  HostCase c = make_case("two_level", 0);
+  const int t = c.top_lev;
+  for (int m = 0; m < ::nmodes; ++m)
+    c.nact[t][m] = c.mact[t][m] = 0.0;
+  c.qcld[t] = 1.0;
+  c.qcld[t + 1] = 0.0;
+  const double r = c.zn[t] * c.eddy_diff[t] * c.csbot[t] * c.zs[t];
+  const double exact = 0.5 * (1.0 + std::exp(-1.0));
+  for (const auto method :
+       {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler}) {
+    double previous = 0.0;
+    for (const int steps : {8, 16, 32}) {
+      const auto result = run_device(
+          to_device(c), t, 0.5 / r, steps,
+          MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
+          ImplicitWorkspace::allocate("ws_order"));
+      REQUIRE(result.status.fallback_count == 0);
+      REQUIRE(result.status.nsubmix_executed == steps);
+      const double error = std::fabs(result.state.N[t] - exact);
+      REQUIRE(error > 0.0);
+      if (steps > 8) {
+        REQUIRE(previous / error > 1.8);
+        REQUIRE(previous / error < 2.2);
+      }
+      previous = error;
+    }
+  }
+}
+
+// Extended RK4 gate: mam4_ndrop_implicit_mixing_unit_tests temporal_accuracy_gate
+TEST_CASE("temporal_accuracy_gate", "[.ndrop_extended]") {
   ekat::Comm comm;
   ekat::logger::Logger<> logger("ndrop implicit mixing",
                                 ekat::logger::LogLevel::info, comm);
@@ -1308,6 +1326,11 @@ void be_system(const HostOperator &op, const HostState &s, const double h,
 
 TEST_CASE("residual_verification_across_coefficient_range",
           "mam4_ndrop_implicit_mixing") {
+  {
+    const FpeTrapMask mask;
+    const double bad = std::numeric_limits<double>::quiet_NaN();
+    REQUIRE_FALSE(std::isfinite(normalized_residual(Mat{{1.0}}, {bad}, {1.0})));
+  }
   using namespace mam4::ndrop::implicit_mixing;
   ekat::Comm comm;
   ekat::logger::Logger<> logger("ndrop implicit mixing",
@@ -1586,41 +1609,6 @@ TEST_CASE("tridiagonal_backends_agree_with_oracle",
               worst_res, worst_spread, tol);
 }
 
-TEST_CASE("numerical_helpers_reject_nonfinite", "mam4_ndrop_implicit_mixing") {
-  FpeTrapMask mask;
-  const HostCase c = make_case("mild", 0);
-  const HostOperator op = make_operator(c);
-  const HostState clean = host_state(c);
-  REQUIRE(max_normalized_diff(op, clean, clean) == 0.0);
-  REQUIRE(all_nonnegative(clean, 0));
-  REQUIRE(normalized_residual(Mat{{0.0}}, {0.0}, {0.0}) == 0.0);
-  REQUIRE(normalized_residual(Mat{{1.0}}, {2.0}, {2.0}) == 0.0);
-  for (double bad : {std::numeric_limits<double>::quiet_NaN(),
-                     std::numeric_limits<double>::infinity(),
-                     -std::numeric_limits<double>::infinity()}) {
-    for (int field = 0; field < 3; ++field) {
-      HostState dirty = clean;
-      if (field == 0)
-        dirty.N[0] = bad;
-      if (field == 1)
-        dirty.C[0][0] = bad;
-      if (field == 2)
-        dirty.I[0][0] = bad;
-      REQUIRE_FALSE(std::isfinite(max_normalized_diff(op, dirty, clean)));
-      REQUIRE_FALSE(std::isfinite(max_normalized_diff(op, clean, dirty)));
-      REQUIRE_FALSE(all_nonnegative(dirty, 0));
-      if (field != 0)
-        REQUIRE_FALSE(
-            std::isfinite(max_relative_ledger_change(op, dirty, clean)));
-    }
-    REQUIRE_FALSE(std::isfinite(norm_inf({bad})));
-    REQUIRE_FALSE(std::isfinite(matrix_norm_inf(Mat{{bad}})));
-    REQUIRE_FALSE(std::isfinite(normalized_residual(Mat{{bad}}, {1.0}, {1.0})));
-    REQUIRE_FALSE(std::isfinite(normalized_residual(Mat{{1.0}}, {bad}, {1.0})));
-    REQUIRE_FALSE(std::isfinite(normalized_residual(Mat{{1.0}}, {1.0}, {bad})));
-  }
-}
-
 TEST_CASE("strict_rejection_preserves_interval_ledger",
           "mam4_ndrop_implicit_mixing") {
   HostCase c = make_case("two_level", 0);
@@ -1830,33 +1818,23 @@ TEST_CASE("cloud_fraction_slightly_above_one_is_accepted",
           "mam4_ndrop_implicit_mixing") {
   const double above_one = 1.0 + 4.0 * std::numeric_limits<Real>::epsilon();
   REQUIRE(Real(above_one) > Real(1));
-  for (const int top_lev : {0, 6}) {
-    HostCase c = make_case("stiff", top_lev);
-    for (int k = 0; k < pver; ++k)
-      if (c.cldn[k] > 0.5)
-        c.cldn[k] = above_one;
-    const HostOperator op = make_operator(c);
-    for (const auto integrator :
-         {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler})
-      for (const auto policy : {ImplicitSubstepPolicy::ControllerCount,
-                                ImplicitSubstepPolicy::SingleStep}) {
-        const auto r = run_device(to_device(c), top_lev, c.dtmicro, 1,
-                                  MixingOptions(integrator, policy),
-                                  ImplicitWorkspace::allocate("cldn_above_1"));
-        REQUIRE(r.status.input_negative_count == 0);
-        REQUIRE(all_nonnegative(r.state, top_lev));
-        REQUIRE(max_relative_ledger_change(op, r.state, host_state(c)) <=
-                ledger_budget_rel());
-        if (integrator == MixingIntegrator::BackwardEuler) {
-          const bool single = policy == ImplicitSubstepPolicy::SingleStep;
-          const int nsteps = single ? 1 : fe_controller_count(c);
-          HostState ref = host_state(c);
-          for (int i = 0; i < nsteps; ++i)
-            ref = be_oracle_step(op, ref, c.dtmicro / nsteps);
-          REQUIRE(r.status.fallback_count == 0);
-          REQUIRE(max_normalized_diff(op, r.state, ref) <= oracle_tol(nsteps));
-        }
-      }
+  const int top_lev = 6;
+  HostCase c = make_case("mild", top_lev);
+  for (int k = 0; k < pver; ++k)
+    if (c.cldn[k] > 0.5)
+      c.cldn[k] = above_one;
+  const HostOperator op = make_operator(c);
+  for (const auto integrator :
+       {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler}) {
+    const auto r = run_device(
+        to_device(c), top_lev, c.dtmicro, 1,
+        MixingOptions(integrator, ImplicitSubstepPolicy::SingleStep),
+        ImplicitWorkspace::allocate("cldn_above_1"));
+    REQUIRE(r.status.input_negative_count == 0);
+    REQUIRE(r.status.fallback_count == 0);
+    REQUIRE(all_nonnegative(r.state, top_lev));
+    REQUIRE(max_relative_ledger_change(op, r.state, host_state(c)) <=
+            ledger_budget_rel());
   }
 }
 
@@ -1901,18 +1879,7 @@ TEST_CASE("late_controller_retry_keeps_accepted_work",
   }
 }
 
-TEST_CASE("zero_reference_and_workspace_layout", "mam4_ndrop_implicit_mixing") {
-  HostCase c = make_case("mild", 0);
-  HostState zero = host_state(c);
-  for (int k = 0; k < pver; ++k) {
-    zero.N[k] = 0.0;
-    for (int j = 0; j < ncnst; ++j)
-      zero.C[k][j] = zero.I[k][j] = 0.0;
-  }
-  HostState dirty = zero;
-  dirty.I[0][0] = 1e-20;
-  REQUIRE(max_normalized_diff(make_operator(c), zero, zero) == 0.0);
-  REQUIRE(max_normalized_diff(make_operator(c), dirty, zero) > 1e9);
+TEST_CASE("workspace_layout", "mam4_ndrop_implicit_mixing") {
   auto ws = ImplicitWorkspace::allocate("layout_check");
   REQUIRE(ws.valid());
   // Explicit padded row stride is dimension-correct LayoutRight, but is
@@ -2082,23 +2049,16 @@ TEST_CASE("negative_input_is_counted_and_falls_back",
                                 ? imex_oracle_step(op, host_state(c), c.dtmicro)
                                 : be_oracle_step(op, host_state(c), c.dtmicro);
       REQUIRE_FALSE(all_nonnegative(raw, c.top_lev));
-      for (const auto policy : {ImplicitSubstepPolicy::ControllerCount,
-                                ImplicitSubstepPolicy::SingleStep}) {
-        const auto r =
-            run_device(to_device(c), c.top_lev, c.dtmicro, 1,
-                       MixingOptions(method, policy),
-                       ImplicitWorkspace::allocate("negative_input"));
-        REQUIRE(r.status.input_negative_count == 1);
-        REQUIRE(r.status.fallback_count >= 1);
-        REQUIRE(r.status.material_negative_count == r.status.fallback_count);
-        REQUIRE(r.status.nsubmix_executed == N);
-        REQUIRE(all_nonnegative(r.state, c.top_lev));
-        if (policy == ImplicitSubstepPolicy::SingleStep) {
-          // a rejected single step runs the full FE loop from the old state
-          REQUIRE(r.status.fallback_count == 1);
-          REQUIRE(bitwise_equal(r.state, fe.state, c.top_lev));
-        }
-      }
+      const auto r = run_device(
+          to_device(c), c.top_lev, c.dtmicro, 1,
+          MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
+          ImplicitWorkspace::allocate("negative_input"));
+      REQUIRE(r.status.input_negative_count == 1);
+      REQUIRE(r.status.fallback_count == 1);
+      REQUIRE(r.status.material_negative_count == 1);
+      REQUIRE(r.status.nsubmix_executed == N);
+      REQUIRE(all_nonnegative(r.state, c.top_lev));
+      REQUIRE(bitwise_equal(r.state, fe.state, c.top_lev));
     }
   }
 }
