@@ -1017,10 +1017,10 @@ TEST_CASE("two_level_temporal_order", "mam4_ndrop_implicit_mixing") {
        {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler}) {
     double previous = 0.0;
     for (const int steps : {8, 16, 32}) {
-      const auto result = run_device(
-          to_device(c), t, 0.5 / r, steps,
-          MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
-          ImplicitWorkspace::allocate("ws_order"));
+      const auto result =
+          run_device(to_device(c), t, 0.5 / r, steps,
+                     MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
+                     ImplicitWorkspace::allocate("ws_order"));
       REQUIRE(result.status.fallback_count == 0);
       REQUIRE(result.status.nsubmix_executed == steps);
       const double error = std::fabs(result.state.N[t] - exact);
@@ -1034,7 +1034,8 @@ TEST_CASE("two_level_temporal_order", "mam4_ndrop_implicit_mixing") {
   }
 }
 
-// Extended RK4 gate: mam4_ndrop_implicit_mixing_unit_tests temporal_accuracy_gate
+// Extended RK4 gate: mam4_ndrop_implicit_mixing_unit_tests
+// temporal_accuracy_gate
 TEST_CASE("temporal_accuracy_gate", "[.ndrop_extended]") {
   ekat::Comm comm;
   ekat::logger::Logger<> logger("ndrop implicit mixing",
@@ -1826,10 +1827,10 @@ TEST_CASE("cloud_fraction_slightly_above_one_is_accepted",
   const HostOperator op = make_operator(c);
   for (const auto integrator :
        {MixingIntegrator::IMEX, MixingIntegrator::BackwardEuler}) {
-    const auto r = run_device(
-        to_device(c), top_lev, c.dtmicro, 1,
-        MixingOptions(integrator, ImplicitSubstepPolicy::SingleStep),
-        ImplicitWorkspace::allocate("cldn_above_1"));
+    const auto r =
+        run_device(to_device(c), top_lev, c.dtmicro, 1,
+                   MixingOptions(integrator, ImplicitSubstepPolicy::SingleStep),
+                   ImplicitWorkspace::allocate("cldn_above_1"));
     REQUIRE(r.status.input_negative_count == 0);
     REQUIRE(r.status.fallback_count == 0);
     REQUIRE(all_nonnegative(r.state, top_lev));
@@ -2049,10 +2050,10 @@ TEST_CASE("negative_input_is_counted_and_falls_back",
                                 ? imex_oracle_step(op, host_state(c), c.dtmicro)
                                 : be_oracle_step(op, host_state(c), c.dtmicro);
       REQUIRE_FALSE(all_nonnegative(raw, c.top_lev));
-      const auto r = run_device(
-          to_device(c), c.top_lev, c.dtmicro, 1,
-          MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
-          ImplicitWorkspace::allocate("negative_input"));
+      const auto r =
+          run_device(to_device(c), c.top_lev, c.dtmicro, 1,
+                     MixingOptions(method, ImplicitSubstepPolicy::SingleStep),
+                     ImplicitWorkspace::allocate("negative_input"));
       REQUIRE(r.status.input_negative_count == 1);
       REQUIRE(r.status.fallback_count == 1);
       REQUIRE(r.status.material_negative_count == 1);

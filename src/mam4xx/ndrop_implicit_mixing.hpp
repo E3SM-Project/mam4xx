@@ -736,8 +736,9 @@ void commit_candidate(const ThreadTeam &team, const int top_lev, const int nnew,
 // FE result is an unrecoverable error.
 KOKKOS_INLINE_FUNCTION
 void advance(const ThreadTeam &team, const Real dtmicro, const Real dtmix,
-             const int nsubmix, const int top_lev, const int input_negative_count,
-             const View2D &nact, const View2D &mact, const ColumnView &qcld,
+             const int nsubmix, const int top_lev,
+             const int input_negative_count, const View2D &nact,
+             const View2D &mact, const ColumnView &qcld,
              const ColumnView &qncld, const View3D &raercol,
              const View3D &raercol_cw, int &nsav, int &nnew,
              const ColumnView &eddy_diff_kp, const ColumnView &eddy_diff_km,

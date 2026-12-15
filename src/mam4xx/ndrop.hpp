@@ -1280,11 +1280,11 @@ void update_from_explmix(
   // Optional implicit integrators run here; the explicit loop below then has
   // zero trips. With the default options the explicit loop runs unchanged.
   if (!use_explicit) {
-    implicit_mixing::advance(
-        team, dtmicro, dtmix, nsubmix, top_lev, input_negative_count, nact,
-        mact, qcld, qncld, raercol, raercol_cw, nsav, nnew, eddy_diff_kp,
-        eddy_diff_km, overlapp, overlapm, mixing_options, mixing_workspace,
-        mixing_status);
+    implicit_mixing::advance(team, dtmicro, dtmix, nsubmix, top_lev,
+                             input_negative_count, nact, mact, qcld, qncld,
+                             raercol, raercol_cw, nsav, nnew, eddy_diff_kp,
+                             eddy_diff_km, overlapp, overlapm, mixing_options,
+                             mixing_workspace, mixing_status);
   } else if (mixing_status != nullptr) {
     // thread-private storage: every thread stores the same values
     *mixing_status = MixingStatus();
