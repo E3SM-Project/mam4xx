@@ -27,6 +27,9 @@ EkatCreateUnitTest(utils_unit_tests
 EkatCreateUnitTest(mam4_gasaerexch_unit_tests
   SOURCES mam4_gasaerexch_unit_tests.cpp
   LIBS mam4xx_tests USER_DEFINED_TEST_SESSION)
+EkatCreateUnitTest(mam4_amicphys_netprod_unit_tests
+  SOURCES mam4_amicphys_netprod_unit_tests.cpp
+  LIBS mam4xx_tests USER_DEFINED_TEST_SESSION)
 EkatCreateUnitTest(mam4_coagulation_unit_tests
   SOURCES mam4_coagulation_unit_tests.cpp
   LIBS mam4xx_tests USER_DEFINED_TEST_SESSION)
