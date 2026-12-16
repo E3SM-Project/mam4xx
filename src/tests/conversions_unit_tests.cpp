@@ -160,7 +160,7 @@ TEST_CASE("conversions", "") {
 
     auto const temp_celsius = unit_temp - mam4::Constants::freezing_pt_h2o;
     auto const check_magnus_ew =
-        6.1094 * mam4::exp((17.625 * temp_celsius) / (234.04 + temp_celsius));
+        6.1094 * mam4::exp((17.625 * temp_celsius) / (243.04 + temp_celsius));
     logger.info("magnus ew = {}, check magnus ew = {}", magnus_ew,
                 check_magnus_ew * 100);
 
@@ -169,8 +169,13 @@ TEST_CASE("conversions", "") {
     logger.info("magnus = {}, check magnus = {}", magnus, check_magnus * 100);
     logger.info("hardy = {}", hardy);
 
-    REQUIRE(mam4::FloatingPoint<Real>::equiv(magnus_ew, check_magnus_ew * 100));
-    REQUIRE(mam4::FloatingPoint<Real>::equiv(magnus, check_magnus * 100));
+    // Use a relative tolerance: an absolute machine-epsilon tolerance is too
+    // tight for single precision (relative rounding error here is ~7e-7).
+    const Real magnus_rel_tol = 1e-5;
+    REQUIRE(mam4::FloatingPoint<Real>::rel(magnus_ew, check_magnus_ew * 100,
+                                           magnus_rel_tol));
+    REQUIRE(mam4::FloatingPoint<Real>::rel(magnus, check_magnus * 100,
+                                           magnus_rel_tol));
     bool check_hardy =
         mam4::FloatingPoint<Real>::equiv(hardy, 0.36647176529292896) ||
         mam4::FloatingPoint<Real>::equiv(hardy, 0.36647177);
