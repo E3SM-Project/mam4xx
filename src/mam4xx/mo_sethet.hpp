@@ -567,7 +567,8 @@ void sethet(
   // sethet_detail expects zmid in [km] above sea level.
   constexpr Real m2km = 1.0e-3;
   const Real zsurf_m = phis * rga;
-  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev), [&](int k) {
+  constexpr int nlev_loc = mam4::nlev;
+  Kokkos::parallel_for(Kokkos::TeamVectorRange(team, nlev_loc), [&](int k) {
     zmid_km(k) = m2km * (atm.height(k) + zsurf_m);
   });
   team.team_barrier();
