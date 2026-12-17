@@ -320,7 +320,7 @@ void intermodal_coag_rate_for_0th_moment(
   const Real coagfm0 = kfmatac * sqdgat * bm0ij *
                        (esat01 + r1 * esac01 + 2.0 * r2 * esat01 * esac04 +
                         rx4 * esat09 * esac16 + ri3 * esat16 * esac09 +
-                        2.0 * ri1 * esat04 + esac01);
+                        2.0 * ri1 * esat04 * esac01);
 
   // Harmonic mean
   qn12 = coagnc0 * coagfm0 / (coagnc0 + coagfm0);
