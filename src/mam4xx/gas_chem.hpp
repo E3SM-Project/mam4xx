@@ -4,26 +4,19 @@
 #include "gas_chem_mechanism.hpp"
 #include "mam4_math.hpp"
 
-#include <ekat_kernel_assert.hpp>
-
 namespace mam4 {
-
 namespace gas_chemistry {
 
-// BAD CONSTANTs
-constexpr int itermax = 11;
-const Real rel_err = 1.0e-3;
-// NOTE: high_rel_err is unused currently
-// const Real high_rel_err = 1.0e-4;
-const int max_time_steps = 1000;
-
 enum class ImpSolOutcome {
-  Converged,
-  ConvergedAfterRetry,
-  InvalidInput,
-  NonfiniteIterate,
-  CutLimitExhausted,
-  MaximumStepsExhausted
+  Converged = 0,
+  ConvergedAfterRetry = 1,
+  InvalidInput = 2,
+  NonfiniteIterate = 3,
+  CutLimitExhausted = 4,
+  MaximumStepsExhausted = 5,
+  NonfiniteResult = 6,
+  UnsafeDenominator = 7,
+  NegativeResult = 8
 };
 
 struct ImpSolResult {
@@ -43,6 +36,12 @@ struct ImpSolResult {
            accepted_interval >= 0 &&
            mam4::abs(requested_interval - accepted_interval) <= 1.0e-4;
   }
+};
+
+/// Gas-chemistry solver, selected at run time by the host model.
+enum class GasChemistrySolver {
+  Legacy, ///< Newton iteration with timestep cuts (default)
+  Direct  ///< One backward-Euler step, solved row by row
 };
 
 KOKKOS_INLINE_FUNCTION
@@ -89,6 +88,48 @@ void usrrxt(Real rxt[rxntot], // inout
   }
 
 } // usrrxt
+
+namespace legacy {
+
+// BAD CONSTANTs
+constexpr int itermax = 11;
+const Real rel_err = 1.0e-3;
+// NOTE: high_rel_err is unused currently
+// const Real high_rel_err = 1.0e-4;
+const int max_time_steps = 1000;
+
+using ImpSolOutcome = gas_chemistry::ImpSolOutcome;
+using ImpSolResult = gas_chemistry::ImpSolResult;
+
+KOKKOS_INLINE_FUNCTION
+void lu_fac(Real lu[nzcnt]) {
+  // lu[2] and lu[4] are the off-diagonal entries; all others are diagonal.
+  for (int i = 0; i < nzcnt; ++i) {
+    if (i != 2 && i != 4) {
+      lu[i] = 1 / lu[i];
+    }
+  }
+} // lu_fac
+
+KOKKOS_INLINE_FUNCTION
+void lu_slv(Real lu[nzcnt], Real b[clscnt4]) {
+  // Back substitution. Rows 3-29 are diagonal; rows 1 and 2 also depend on
+  // the solved values of the next row (DMS -> SO2 -> H2SO4).
+  for (int k = clscnt4 - 1; k >= 3; --k) {
+    b[k] *= lu[k + 2];
+  }
+  b[2] = (b[2] - lu[4] * b[3]) * lu[3];
+  b[1] = (b[1] - lu[2] * b[2]) * lu[1];
+  b[0] *= lu[0];
+} // lu_slv
+
+KOKKOS_INLINE_FUNCTION
+void nlnmat(Real mat[nzcnt], const Real lmat[nzcnt], const Real dti) {
+  // Subtract 1/dt from the diagonal; lmat[2] and lmat[4] are off-diagonal.
+  for (int i = 0; i < nzcnt; ++i) {
+    mat[i] = (i == 2 || i == 4) ? lmat[i] : lmat[i] - dti;
+  }
+} // nlnmat
 
 // initialize the solver (error tolerance)
 KOKKOS_INLINE_FUNCTION
@@ -492,6 +533,11 @@ imp_sol(VectorType &base_sol, // inout - species mixing ratios [vmr]
   return result;
 } // imp_sol
 
+} // namespace legacy
+
 } // namespace gas_chemistry
 } // namespace mam4
+
+#include "gas_chem_direct.hpp"
+
 #endif

@@ -5,6 +5,7 @@ nav:
   - 'installation.md'
   - 'development.md'
   - 'testing.md'
+  - 'gas_chemistry.md'
 
 edit_uri: ""
 

@@ -27,11 +27,21 @@ using mam4::gas_chemistry::indexm;
 /// Performs gas phase chemistry calculations on a single level of a single
 /// atmospheric column.
 ///
+/// @param[in] temp        temperature [K]
+/// @param[in] dt          chemistry timestep [s]
+/// @param[in] photo_rates photolysis rates [1/s]
+/// @param[in] extfrc      external forcing [molecules/cm^3/s]
+/// @param[in] invariants  prescribed number densities [molecules/cm^3]:
+///                        M, N2, O2, H2O, OH, NO3, HO2, O3
+/// @param[in] het_rates   first-order removal coefficients [1/s]
+/// @param[in,out] qq      species mixing ratios; O3 (entry 0) is not updated
+/// @param[in] solver      gas-chemistry solver (legacy by default)
+///
 /// A successful result means that `qq` was advanced through the full requested
-/// interval `dt`. If the result is unsuccessful, the interval is incomplete
-/// and `qq` contains only state from accepted internal solver steps. Callers
-/// must check the result and must not treat `qq` as a completed chemistry step
-/// when the returned result's `success()` is false.
+/// interval `dt`. On failure, the direct solver leaves `qq` unchanged; the
+/// legacy solver keeps only its accepted internal substeps. Callers must check
+/// the result and must not treat `qq` as a completed chemistry step when
+/// `success()` is false.
 ///
 /// @return Status and accounting information for the implicit solve.
 template <typename VectorType>
@@ -40,8 +50,11 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
     const Real temp, const Real dt,
     const Real photo_rates[mam4::mo_photo::phtcnt], const Real extfrc[extcnt],
     const Real invariants[nfs], const Real het_rates[gas_pcnst],
-    // out
-    VectorType &qq) {
+    // inout
+    VectorType &qq,
+    // in
+    const gas_chemistry::GasChemistrySolver solver =
+        gas_chemistry::GasChemistrySolver::Legacy) {
 
   // index of total atm density in invariant array
   // FIXME: Hardwired indices, should be obtained from a config file
@@ -75,15 +88,10 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
   //===================================
 
   // compute the rate of change from forcing
-  Real extfrc_rates[extcnt]; // [1/cm^3/s]
+  Real extfrc_rates[extcnt]; // [1/s]
   for (int mm = 0; mm < extcnt; ++mm) {
-    if (mm != synoz_ndx) {
-      extfrc_rates[mm] = extfrc[mm] / invariants[indexm];
-    }
+    extfrc_rates[mm] = extfrc[mm] / invariants[indexm];
   }
-
-  // save h2so4 before gas phase chem (for later new particle nucleation)
-  Real del_h2so4_gasprod = qq[ndx_h2so4];
 
   //===========================
   // Class solution algorithms
@@ -95,31 +103,35 @@ KOKKOS_INLINE_FUNCTION gas_chemistry::ImpSolResult gas_phase_chemistry(
     reaction_rates[i] = photo_rates[i];
   }
 
-  // ... solve for "Implicit" species
-  using mam4::gas_chemistry::itermax;
-  bool factor[itermax];
-  for (int i = 0; i < itermax; ++i) {
-    factor[i] = true;
-  }
-
-  // initialize error tolerances
   using mam4::gas_chemistry::clscnt4;
-  Real epsilon[clscnt4];
-  mam4::gas_chemistry::imp_slv_inti(epsilon);
-
-  // solve chemical system implicitly
   Real prod_out[clscnt4], loss_out[clscnt4];
-  const auto result = mam4::gas_chemistry::imp_sol(
-      qq,                                      // out
-      reaction_rates, het_rates, extfrc_rates, // in
-      dt, factor,                              // in
-      epsilon, prod_out, loss_out);            // out
 
-  // save h2so4 change by gas phase chem (for later new particle nucleation)
-  if (ndx_h2so4 > 0) {
-    del_h2so4_gasprod = qq[ndx_h2so4] - del_h2so4_gasprod;
+  if (solver == gas_chemistry::GasChemistrySolver::Legacy) {
+    bool factor[gas_chemistry::legacy::itermax];
+    for (int i = 0; i < gas_chemistry::legacy::itermax; ++i) {
+      factor[i] = true;
+    }
+    Real epsilon[clscnt4];
+    gas_chemistry::legacy::imp_slv_inti(epsilon);
+    return gas_chemistry::legacy::imp_sol(qq, reaction_rates, het_rates,
+                                          extfrc_rates, dt, factor, epsilon,
+                                          prod_out, loss_out);
   }
 
+  const auto outcome = mam4::gas_chemistry::imp_sol(
+      qq, reaction_rates, het_rates, extfrc_rates, dt, prod_out, loss_out);
+  gas_chemistry::ImpSolResult result;
+  result.outcome = outcome;
+  result.requested_interval = dt;
+  if (outcome == gas_chemistry::ImpSolOutcome::Converged) {
+    result.accepted_steps = 1;
+    result.accepted_interval = dt;
+    return result;
+  }
+  result.failed_attempts = 1;
+  printf("WARNING gas_phase_chemistry: direct solver failed with outcome %d; "
+         "chemistry state was left unchanged\n",
+         static_cast<int>(outcome));
   return result;
 }
 
