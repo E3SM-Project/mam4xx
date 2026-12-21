@@ -335,7 +335,7 @@ TEST_CASE("interpolate_rsf", "mo_photo") {
 
   // helper: find_index on host
   auto find_idx_h = [](const auto &arr, int len, Real val) {
-    int idx = 0;
+    int idx = mam4::max(len - 2, 0);
     for (int ii = 0; ii < len; ++ii) {
       if (arr(ii) > val) {
         idx = mam4::max(mam4::min(ii, len - 1) - 1, 0);
@@ -556,7 +556,7 @@ TEST_CASE("jlong", "mo_photo") {
                                                     photo_table.dprs);
 
   auto find_idx_h = [](const auto &arr, int len, Real val) {
-    int idx = 0;
+    int idx = mam4::max(len - 2, 0);
     for (int ii = 0; ii < len; ++ii) {
       if (arr(ii) > val) {
         idx = mam4::max(mam4::min(ii, len - 1) - 1, 0);

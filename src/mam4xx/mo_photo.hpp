@@ -441,6 +441,8 @@ void find_index(const View1D &var_in, const int var_len,
   // @param[in]  var_len   length of the input variable
   // @param[in]  var_min   variable threshold
   // @param[out]  idx_out   index
+  // If no element exceeds var_min, use the final interval.
+  idx_out = mam4::max(var_len - 2, 0);
   for (int ii = 0; ii < var_len; ii++) {
     if (var_in(ii) > var_min) {
       // Fortran to C++ indexing
